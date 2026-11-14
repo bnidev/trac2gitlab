@@ -71,7 +71,9 @@ This writes tickets, comments, wiki pages, and attachments under
 ```
 
 Review the authors and map each to a GitLab username. Keep unknowns as
-`action: unresolved`.
+`action: unresolved`. With an administrator token, add `--match-gitlab` to fill
+in authors whose email exactly matches a GitLab account; those entries carry
+`confidence: email` so you can review them.
 
 ## Run the readiness check
 

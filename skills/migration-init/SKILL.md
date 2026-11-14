@@ -69,6 +69,16 @@ Never ask the user to paste secrets into chat. They go into
    `mappings/users.yaml` already exists, the command refuses to overwrite;
    merge manually instead.
 
+   Discover skips wiki pages excluded by `wiki_exclude*`, so authors of pages
+   you will exclude in step 6 should not end up in the file: if that decision is
+   still open, run it without `--write-users` first and write the file after
+   step 6.
+
+   With an instance-administrator token you may add `--match-gitlab`. It
+   resolves authors whose email exactly matches a GitLab account and writes them
+   as `confidence: email`. It fails without writing if the token cannot see
+   emails. Tell the user which entries it matched so they can review them.
+
 6. **Offer to exclude Trac's own documentation.** Trac ships its manual as wiki
    pages created by the system account at install time; they are almost never
    wanted in the target. The `discover` output lists that author — commonly

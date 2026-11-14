@@ -22,6 +22,10 @@ type Author struct {
 	Comments    int    `json:"comments"`
 	Wiki        int    `json:"wiki"`
 	Attachments int    `json:"attachments"`
+	// GitLab is a proposed username and Matched says how it was found
+	// ("email"). Both are empty unless MatchEmails found the author.
+	GitLab  string `json:"gitlab,omitempty"`
+	Matched string `json:"matched,omitempty"`
 }
 
 type Result struct {
@@ -31,7 +35,9 @@ type Result struct {
 	// WikiExcluded counts exported pages skipped by wiki_exclude and
 	// wiki_exclude_authors. They are not migrated, so their authors are not
 	// discovered.
-	WikiExcluded int      `json:"wiki_excluded"`
+	WikiExcluded int `json:"wiki_excluded"`
+	// EmailMatched counts authors MatchEmails resolved to a GitLab user.
+	EmailMatched int      `json:"email_matched"`
 	Attachments  int      `json:"attachments"`
 	Authors      []Author `json:"authors"`
 }
@@ -112,7 +118,8 @@ func Run(cfg *config.Config) (*Result, error) {
 type userEntry struct {
 	TracUsername string `yaml:"trac_username,omitempty"`
 	TracEmail    string `yaml:"trac_email,omitempty"`
-	Action       string `yaml:"action"`
+	GitLab       string `yaml:"gitlab,omitempty"`
+	Action       string `yaml:"action,omitempty"`
 	Confidence   string `yaml:"confidence"`
 }
 
@@ -120,7 +127,8 @@ type usersFile struct {
 	Users map[string]userEntry `yaml:"users"`
 }
 
-// WriteUsers writes a users.yaml skeleton with every author unresolved.
+// WriteUsers writes a users.yaml skeleton. Every author is unresolved except
+// those MatchEmails resolved, which are written as filled-in entries.
 func WriteUsers(path string, result *Result) error {
 	if _, err := os.Stat(path); err == nil {
 		return fmt.Errorf("%s already exists; edit it instead of regenerating", path)
@@ -135,6 +143,9 @@ func WriteUsers(path string, result *Result) error {
 			key = fmt.Sprintf("%s-%d", slug(author.Name), i)
 		}
 		entry := userEntry{Action: "unresolved", Confidence: "manual"}
+		if author.GitLab != "" {
+			entry = userEntry{GitLab: author.GitLab, Confidence: author.Matched}
+		}
 		if strings.Contains(author.Name, "@") {
 			entry.TracEmail = author.Name
 		} else {

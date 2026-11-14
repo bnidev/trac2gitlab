@@ -44,8 +44,22 @@ trac2gitlab discover --project-dir projects/my-project --write-users mappings/us
 ```
 
 Summarises the export: ticket/comment/wiki/attachment counts and every author.
-`--write-users` writes a `users.yaml` skeleton with all authors unresolved; it
-refuses to overwrite an existing file.
+Wiki pages excluded by `wiki_exclude` or `wiki_exclude_authors` are skipped, so
+their authors are not listed. `--write-users` writes a `users.yaml` skeleton with
+all authors unresolved; it refuses to overwrite an existing file.
+
+```bash
+trac2gitlab discover --project-dir projects/my-project --match-gitlab \
+  --write-users mappings/users.yaml
+```
+
+`--match-gitlab` is optional and needs `GITLAB_TOKEN` of an instance
+administrator, because GitLab hides other users' email addresses from everyone
+else. For each author whose Trac string contains an email, it looks for a GitLab
+account with exactly that email. A hit is written as a filled-in entry with
+`confidence: email`; every other author stays unresolved. If GitLab cannot be
+reached or the token cannot see emails, the command fails and writes nothing.
+Review the `confidence: email` entries before you migrate.
 
 ## `status`
 
