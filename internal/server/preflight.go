@@ -64,7 +64,7 @@ func toResult(r *preflight.Report) PreflightResult {
 	checks := []Check{
 		{Name: "Trac XML-RPC", Detail: "expected methods + plugin version", State: pass(r.TracOK)},
 		{Name: "GitLab project", Detail: "project resolves, role " + roleOrUnknown(r.Role), State: pass(r.GitLabOK)},
-		{Name: "Historical timestamps", Detail: "Owner or Administrator required", State: pass(r.TimestampOK)},
+		{Name: "Historical timestamps", Detail: timestampDetail(r), State: pass(r.TimestampOK)},
 		{Name: "Target state", Detail: itoa(r.TargetIssues) + " existing issues", State: warnIf(r.TargetIssues > 0, "pass")},
 		{Name: "Identities", Detail: itoa(r.Unresolved) + " unresolved in users.yaml", State: warnIf(r.Unresolved > 0, "pass")},
 	}
@@ -114,4 +114,16 @@ func itoa(n int) string {
 		buf[i] = '-'
 	}
 	return string(buf[i:])
+}
+
+// timestampDetail says what was found, not just what is required.
+func timestampDetail(r *preflight.Report) string {
+	switch {
+	case r.TimestampOK:
+		return r.Role + ": can set historical timestamps"
+	case r.Role == "":
+		return "not checked: GitLab was not reached"
+	default:
+		return r.Role + ": Owner or Administrator required"
+	}
 }
