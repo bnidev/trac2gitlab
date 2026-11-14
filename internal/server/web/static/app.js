@@ -1144,10 +1144,19 @@ document.addEventListener("DOMContentLoaded", async () => {
   } catch (e) {
     $("projectRows").innerHTML = '<tr><td colspan="5" class="empty">Could not load projects: ' + esc(netMessage(e)) + "</td></tr>";
   }
-  const [, hashProject, hashStep] = decodeURIComponent(location.hash).match(/^#\/([^/]+)\/?([a-z]*)/) || [];
-  if (hashProject && app.projects.some(p => p.name === hashProject)) {
-    await select(hashProject, STEPS.some(s => s.id === hashStep) ? hashStep : undefined);
-  } else {
-    showHome();
+  // replaceState in showStep never fires hashchange, so this only reacts to
+  // the user editing the URL or using Back/Forward.
+  async function applyHash() {
+    const [, hashProject, hashStep] = decodeURIComponent(location.hash).match(/^#\/([^/]+)\/?([a-z]*)/) || [];
+    const step = STEPS.some(s => s.id === hashStep) ? hashStep : undefined;
+    if (hashProject && app.projects.some(p => p.name === hashProject)) {
+      if (app.project === hashProject && step) showStep(step);
+      else if (app.project !== hashProject) await select(hashProject, step);
+    } else if (app.project) {
+      showHome();
+    }
   }
+  await applyHash();
+  if (!app.project) showHome();
+  window.addEventListener("hashchange", () => { applyHash().catch(() => {}); });
 });
