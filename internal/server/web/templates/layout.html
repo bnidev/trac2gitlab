@@ -121,7 +121,7 @@
             <div class="note" id="gitlabTest" role="status" hidden></div>
           </div>
         </div>
-        <div class="actions"><span class="grow"></span><button class="btn primary" data-goto="export" type="button">Continue to export<span data-icon="arrow-right"></span></button></div>
+        <div class="actions step-nav"><span class="grow"></span><button class="btn primary" data-goto="export" type="button">Continue to export<span data-icon="arrow-right"></span></button></div>
       </section>
 
       <!-- Export -->
@@ -177,7 +177,7 @@
             <div class="note" id="wikiResult" role="status" hidden></div>
           </div>
         </div>
-        <div class="actions"><button class="btn" data-goto="connect" type="button"><span data-icon="arrow-left"></span>Back</button><span class="grow"></span><button class="btn primary" data-goto="identities" type="button">Continue to identities<span data-icon="arrow-right"></span></button></div>
+        <div class="actions step-nav"><button class="btn" data-goto="connect" type="button"><span data-icon="arrow-left"></span>Back</button><span class="grow"></span><button class="btn primary" data-goto="identities" type="button">Continue to identities<span data-icon="arrow-right"></span></button></div>
       </section>
 
       <!-- Identities -->
@@ -208,7 +208,7 @@
         </div>
         <div class="note" id="usersResult" role="status" hidden></div>
         <div class="note"><span data-icon="info"></span><span>Unresolved authors are imported with an “Originally by …” footer and skipped by the author patch. Their content is never attributed to the migration account.</span></div>
-        <div class="actions"><button class="btn" data-goto="export" type="button"><span data-icon="arrow-left"></span>Back</button><span class="grow"></span><button class="btn primary" data-goto="preflight" type="button">Continue to preflight<span data-icon="arrow-right"></span></button></div>
+        <div class="actions step-nav"><button class="btn" data-goto="export" type="button"><span data-icon="arrow-left"></span>Back</button><span class="grow"></span><button class="btn primary" data-goto="preflight" type="button">Continue to preflight<span data-icon="arrow-right"></span></button></div>
       </section>
 
       <!-- Preflight -->
@@ -226,7 +226,7 @@
           </table>
         </div>
         <details><summary><span data-icon="chevron-right"></span>Raw report <code class="small">reports/preflight.md</code></summary><pre class="log" id="report">No report yet.</pre></details>
-        <div class="actions"><button class="btn" data-goto="identities" type="button"><span data-icon="arrow-left"></span>Back</button><span class="grow"></span><span class="muted">Dry-run writes nothing to GitLab.</span><button class="btn primary" data-goto="dryrun" type="button">Continue to dry-run<span data-icon="arrow-right"></span></button></div>
+        <div class="actions step-nav"><button class="btn" data-goto="identities" type="button"><span data-icon="arrow-left"></span>Back</button><span class="grow"></span><span class="muted">Dry-run writes nothing to GitLab.</span><button class="btn primary" data-goto="dryrun" type="button">Continue to dry-run<span data-icon="arrow-right"></span></button></div>
       </section>
 
       <!-- Dry-run -->
@@ -239,7 +239,7 @@
         <div class="banner" id="jobStatus" role="status"><span data-icon="info" data-size="lg"></span><div><strong>No dry-run yet</strong><span>Run it after preflight to see what Execute will create.</span></div></div>
         <div class="table-wrap" data-plan></div>
         <details class="job-log"><summary><span data-icon="chevron-right"></span>Job log</summary><pre class="log" data-log>No job yet.</pre></details>
-        <div class="actions"><button class="btn" data-goto="preflight" type="button"><span data-icon="arrow-left"></span>Back</button><span class="grow"></span><button class="btn primary" data-goto="execute" type="button">Review and execute<span data-icon="arrow-right"></span></button></div>
+        <div class="actions step-nav"><button class="btn" data-goto="preflight" type="button"><span data-icon="arrow-left"></span>Back</button><span class="grow"></span><button class="btn primary" data-goto="execute" type="button">Review and execute<span data-icon="arrow-right"></span></button></div>
       </section>
 
       <!-- Execute -->
