@@ -587,7 +587,7 @@ function renderUsers() {
   tbody.innerHTML = list.length ? list.map(u => {
     const val = u.key in app.usersDraft ? app.usersDraft[u.key] : (u.resolved ? u.gitlab : "");
     return '<tr data-row="' + esc(u.key) + '" class="' + (u.resolved ? "" : "warn") + '"><td class="detail mono">' + ((u.aliases || []).map(esc).join("<br>") || "—") +
-      '</td><td><input class="input" data-user="' + esc(u.key) + '" value="' + esc(val) + '" placeholder="Originally by footer" autocomplete="off" spellcheck="false" aria-label="GitLab username for ' + esc((u.aliases || [u.key])[0]) + '"></td>' +
+      '</td><td><input class="input" data-user="' + esc(u.key) + '" value="' + esc(val) + '" autocomplete="off" spellcheck="false" aria-label="GitLab username for ' + esc((u.aliases || [u.key])[0]) + '"></td>' +
       '<td data-status>' + userStatus(u) + "</td></tr>";
   }).join("") : '<tr><td colspan="3" class="empty">Nothing in this filter.</td></tr>';
 }
