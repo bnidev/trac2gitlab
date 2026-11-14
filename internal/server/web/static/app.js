@@ -13,6 +13,8 @@ const ICONS = {
   "chevron-right": '<path d="m9 18 6-6-6-6"/>',
   "shield-check": '<path d="M20 13c0 5-3.5 7.5-7.66 8.95a1 1 0 0 1-.67-.01C7.5 20.5 4 18 4 13V6a1 1 0 0 1 1-1c2 0 4.5-1.2 6.24-2.72a1.17 1.17 0 0 1 1.52 0C14.51 3.81 17 5 19 5a1 1 0 0 1 1 1z"/><path d="m9 12 2 2 4-4"/>',
   "shield-alert": '<path d="M20 13c0 5-3.5 7.5-7.66 8.95a1 1 0 0 1-.67-.01C7.5 20.5 4 18 4 13V6a1 1 0 0 1 1-1c2 0 4.5-1.2 6.24-2.72a1.17 1.17 0 0 1 1.52 0C14.51 3.81 17 5 19 5a1 1 0 0 1 1 1z"/><path d="M12 8v4"/><path d="M12 16h.01"/>',
+  "file-text": '<path d="M15 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V7Z"/><path d="M14 2v4a2 2 0 0 0 2 2h4"/><path d="M10 9H8"/><path d="M16 13H8"/><path d="M16 17H8"/>',
+  "x": '<path d="M18 6 6 18"/><path d="m6 6 12 12"/>',
   "plus": '<path d="M5 12h14"/><path d="M12 5v14"/>',
   "database": '<ellipse cx="12" cy="5" rx="9" ry="3"/><path d="M3 5V19A9 3 0 0 0 21 19V5"/><path d="M3 12A9 3 0 0 0 21 12"/>',
   "git-merge": '<circle cx="18" cy="18" r="3"/><circle cx="6" cy="6" r="3"/><path d="M6 21V9a9 9 0 0 0 9 9"/>',
@@ -349,11 +351,11 @@ function isDirty(kind) {
   return SERVICE_SECRETS[kind].some(id => $(id).value !== "");
 }
 
-function anyDirty() { return isDirty("trac") || isDirty("gitlab"); }
+function anyDirty() { return isDirty("trac") || isDirty("gitlab") || wikiDirty(); }
 
 // Leaving the project drops typed values, passwords included, so ask first.
 function confirmDiscard() {
-  return !anyDirty() || confirm("Discard unsaved connection changes?");
+  return !anyDirty() || confirm("Discard unsaved changes?");
 }
 
 function setChips() {
@@ -666,6 +668,7 @@ async function pollJob() {
   renderJob();
   if (!app.job || app.job.exists === false || app.job.status !== "running") {
     await refreshStatus();
+    if (app.job?.kind === "export" && app.job.status === "completed") await refreshWiki().catch(() => {});
     renderSteps();
     return true;
   }
@@ -798,11 +801,141 @@ async function loadValidation() {
     val.exists ? {ok: "Source and target match.", warn: "Target matches with warnings. Review them in reports/validation.md.", fail: "Source and target differ. See reports/validation.md."}[k] || "See reports/validation.md." : "Run the patch, then validate to compare the export with GitLab.");
 }
 
+// ---- Wiki exclusions ----
+// The server owns the exclusion rule. The panel edits a draft, asks
+// /api/wiki/preview what it would do, and saves only the two config keys.
+const sameText = (a, b) => String(a).trim().toLowerCase() === String(b).trim().toLowerCase();
+const listKey = l => JSON.stringify([...l].map(v => v.trim()).sort());
+
+function wikiDirty() {
+  const w = app.wiki;
+  return !!w && (listKey(w.draft.exclude) !== listKey(w.saved.exclude) || listKey(w.draft.excludeAuthors) !== listKey(w.saved.excludeAuthors));
+}
+
+function resetWiki() {
+  app.wiki = null;
+  $("wikiPanel").hidden = true;
+  $("wikiResult").hidden = true;
+}
+
+async function loadWiki() {
+  const sum = await getJSON("/api/wiki" + q());
+  const saved = {exclude: [...sum.exclude], excludeAuthors: [...sum.excludeAuthors]};
+  app.wiki = {saved, draft: {exclude: [...saved.exclude], excludeAuthors: [...saved.excludeAuthors]}, summary: sum, seq: 0};
+  renderWiki();
+}
+
+// After a new export the saved rules may now match different pages, so
+// re-ask the server instead of trusting the old summary.
+async function refreshWiki() {
+  if (!app.project) return;
+  if (!app.wiki || !wikiDirty()) return loadWiki();
+  return previewWiki();
+}
+
+let wikiTimer = null;
+function schedulePreview() {
+  renderWiki();
+  clearTimeout(wikiTimer);
+  wikiTimer = setTimeout(previewWiki, 150);
+}
+
+async function previewWiki() {
+  const w = app.wiki;
+  if (!w) return;
+  const seq = ++w.seq;
+  try {
+    const res = await fetch("/api/wiki/preview" + q(), {method: "POST", body: JSON.stringify(w.draft)});
+    if (!res.ok) throw new Error(await errText(res));
+    const sum = await res.json();
+    if (app.wiki !== w || seq !== w.seq) return; // a newer edit superseded this answer
+    w.summary = sum;
+    $("wikiResult").hidden = true;
+    renderWiki();
+  } catch (e) {
+    if (app.wiki === w) setNote($("wikiResult"), "fail", "Preview failed. " + netMessage(e));
+  }
+}
+
+function renderWiki() {
+  const w = app.wiki;
+  const sum = w?.summary;
+  $("wikiPanel").hidden = !sum?.exists;
+  if (!sum?.exists) return;
+  const dirty = wikiDirty();
+
+  $("wikiLead").textContent = sum.total + " pages exported. " + sum.kept + " will migrate, " + sum.excluded + " are excluded.";
+  const rules = w.draft.exclude.length + w.draft.excludeAuthors.length;
+  setPill($("wikiPill"), dirty ? "Unsaved changes" : rules ? "Saved" : "Everything migrates", dirty ? "warn" : rules ? "ok" : "");
+  $("saveWiki").disabled = !dirty;
+  $("revertWiki").hidden = !dirty;
+
+  // Authors the draft lists but the export no longer has still need a row,
+  // or they could never be unticked.
+  const rows = [...sum.authors];
+  for (const a of w.draft.excludeAuthors) {
+    if (!rows.some(r => sameText(r.author, a))) rows.push({author: a, pages: 0, excluded: true, suggested: false});
+  }
+  $("wikiAuthors").innerHTML = rows.map(r =>
+    "<tr" + (r.excluded ? ' class="warn"' : "") + '><td><label class="switch"><input type="checkbox" data-author="' + esc(r.author) + '"' +
+    (r.excluded ? " checked" : "") + ' aria-label="Exclude pages last edited by ' + esc(r.author) + '"></label></td>' +
+    '<td class="mono">' + esc(r.author) + '</td><td class="num">' + r.pages + '</td><td class="detail">' +
+    (r.suggested ? "Untouched since one install day, looks like Trac's built-in pages" : r.pages ? "" : "No pages in this export") + "</td></tr>").join("");
+
+  const hint = sum.authors.find(a => a.suggested && !a.excluded);
+  $("wikiSuggest").hidden = !hint;
+  if (hint) {
+    $("wikiSuggestText").textContent = hint.author + " last edited " + hint.pages + " pages, all unchanged since a single day. That usually means Trac's own documentation. Check the list, then exclude it.";
+    $("wikiApplySuggest").dataset.author = hint.author;
+  }
+
+  $("wikiGlobs").innerHTML = w.draft.exclude.map(g =>
+    '<span class="chip-rule">' + esc(g) + '<button type="button" data-glob="' + esc(g) + '" aria-label="Remove ' + esc(g) + '">' + icon("x") + "</button></span>").join("");
+
+  $("wikiPagesSummary").textContent = "Pages: " + sum.kept + " kept, " + sum.excluded + " excluded";
+  $("wikiPages").innerHTML = sum.pages.map(p =>
+    "<tr" + (p.excluded ? ' class="warn"' : "") + '><td class="mono">' + esc(p.name) + '</td><td class="detail mono">' + esc(p.author) +
+    '</td><td class="num">' + p.versions + "</td><td>" + (p.excluded ? pill("Excluded", "warn") + '<div class="muted">' + esc(p.reason) + "</div>" : pill("Kept", "ok")) + "</td></tr>").join("");
+}
+
+function setWikiAuthor(author, on) {
+  const w = app.wiki;
+  w.draft.excludeAuthors = w.draft.excludeAuthors.filter(a => !sameText(a, author));
+  if (on) w.draft.excludeAuthors.push(author);
+  schedulePreview();
+}
+
+function addWikiGlob() {
+  const w = app.wiki;
+  const v = $("wikiGlob").value.trim();
+  if (!w || !v) return;
+  if (!w.draft.exclude.some(g => g === v)) w.draft.exclude.push(v);
+  $("wikiGlob").value = "";
+  schedulePreview();
+}
+
+async function saveWiki() {
+  const w = app.wiki;
+  if (!w || !wikiDirty()) return;
+  await busy($("saveWiki"), "Saving…", async () => {
+    try {
+      const res = await fetch("/api/wiki/exclusions" + q(), {method: "PUT", body: JSON.stringify(w.draft)});
+      if (!res.ok) throw new Error(await errText(res));
+      await loadWiki();
+      setNote($("wikiResult"), "ok", "Saved to migration.yaml. Files already exported stay in data/wiki, but import and validate skip excluded pages.");
+    } catch (e) {
+      setNote($("wikiResult"), "fail", "Could not save. " + netMessage(e));
+    }
+  });
+  renderWiki();
+}
+
 // ---- Select project ----
 async function select(name, step) {
   app.project = name;
   app.tested = {trac: null, gitlab: null};
   app.job = null;
+  resetWiki();
   if (pollTimer) clearInterval(pollTimer);
   showWizard();
   $("projectSelect").value = name;
@@ -817,7 +950,7 @@ async function select(name, step) {
   setPatchMode(false);
   setChips();
   try {
-    await Promise.all([loadConnection(), loadPreflight(), loadUsers(), refreshStatus(), loadValidation()]);
+    await Promise.all([loadConnection(), loadPreflight(), loadUsers(), refreshStatus(), loadValidation(), loadWiki()]);
     const running = !(await pollJob());
     if (running) startPolling();
     if (stepState().export && !(app.job && app.job.kind === "export")) {
@@ -862,6 +995,21 @@ document.addEventListener("DOMContentLoaded", async () => {
     document.querySelectorAll("#userTabs .tab").forEach(x => x.setAttribute("aria-selected", String(x === t)));
     renderUsers();
   }));
+  $("wikiAuthors").addEventListener("change", e => { if (e.target.dataset.author !== undefined) setWikiAuthor(e.target.dataset.author, e.target.checked); });
+  $("wikiGlobs").addEventListener("click", e => {
+    const b = e.target.closest("[data-glob]");
+    if (!b) return;
+    app.wiki.draft.exclude = app.wiki.draft.exclude.filter(g => g !== b.dataset.glob);
+    schedulePreview();
+  });
+  $("wikiAddGlob").addEventListener("click", addWikiGlob);
+  $("wikiGlob").addEventListener("keydown", e => { if (e.key === "Enter") { e.preventDefault(); addWikiGlob(); } });
+  $("wikiApplySuggest").addEventListener("click", e => setWikiAuthor(e.currentTarget.dataset.author, true));
+  $("saveWiki").addEventListener("click", saveWiki);
+  $("revertWiki").addEventListener("click", () => {
+    app.wiki.draft = {exclude: [...app.wiki.saved.exclude], excludeAuthors: [...app.wiki.saved.excludeAuthors]};
+    schedulePreview();
+  });
   $("runExport").addEventListener("click", () => startRun("/api/export/run", $("runExport"),
     m => setBanner($("exportVerdict"), "fail", "Export failed to start", m)));
   $("runDryRun").addEventListener("click", () => startRun("/api/migrate/dry-run", $("runDryRun"),

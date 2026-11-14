@@ -133,6 +133,49 @@
         </div>
         <div class="banner" id="exportVerdict" role="status"><span data-icon="info" data-size="lg"></span><div><strong>Not exported yet</strong><span>Run the export after the Trac connection tests green.</span></div></div>
         <details class="job-log" open><summary><span data-icon="chevron-right"></span>Job log</summary><pre class="log" data-log>No job yet.</pre></details>
+        <div class="panel" id="wikiPanel" hidden>
+          <div class="section">
+            <div class="section-head">
+              <span class="icon-box" data-icon="file-text"></span>
+              <div class="titles"><h2>Wiki pages</h2><p id="wikiLead"></p></div>
+              <span class="pill" id="wikiPill">Saved</span>
+            </div>
+            <div class="note warn" id="wikiSuggest" hidden>
+              <span data-icon="triangle-alert"></span>
+              <span id="wikiSuggestText"></span>
+              <button class="btn" id="wikiApplySuggest" type="button">Exclude suggested</button>
+            </div>
+            <div class="table-wrap">
+              <table class="table">
+                <thead><tr><th class="w-toggle">Exclude</th><th>Latest author</th><th class="num">Pages</th><th>Note</th></tr></thead>
+                <tbody id="wikiAuthors"></tbody>
+              </table>
+            </div>
+            <div class="field">
+              <label for="wikiGlob">Exclude by page name</label>
+              <div class="glob-row">
+                <input id="wikiGlob" class="input" placeholder="Trac*" autocomplete="off" spellcheck="false">
+                <button class="btn" id="wikiAddGlob" type="button"><span data-icon="plus"></span>Add</button>
+              </div>
+              <span class="help">Names or globs, matched against the whole page name. Authors and names both skip a page.</span>
+              <div class="chips" id="wikiGlobs"></div>
+            </div>
+            <details class="job-log" id="wikiPagesBox"><summary><span data-icon="chevron-right"></span><span id="wikiPagesSummary">Pages</span></summary>
+              <div class="table-wrap">
+                <table class="table">
+                  <thead><tr><th>Page</th><th>Latest author</th><th class="num">Versions</th><th class="w-status">Result</th></tr></thead>
+                  <tbody id="wikiPages"></tbody>
+                </table>
+              </div>
+            </details>
+            <div class="actions">
+              <button class="btn primary" id="saveWiki" type="button"><span data-icon="save"></span>Save exclusions</button>
+              <button class="btn" id="revertWiki" type="button" hidden>Revert</button>
+              <span class="muted">Writes wiki_exclude and wiki_exclude_authors to migration.yaml. Import and validate use them at once.</span>
+            </div>
+            <div class="note" id="wikiResult" role="status" hidden></div>
+          </div>
+        </div>
         <div class="actions"><button class="btn" data-goto="connect" type="button"><span data-icon="arrow-left"></span>Back</button><span class="grow"></span><button class="btn primary" data-goto="identities" type="button">Continue to identities<span data-icon="arrow-right"></span></button></div>
       </section>
 

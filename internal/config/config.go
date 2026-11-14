@@ -102,17 +102,38 @@ type ExportOptions struct {
 // WikiExcluded reports whether a wiki page should be skipped per these options.
 // Names may be globs (path.Match); authors match the latest revision's author.
 func (o ExportOptions) WikiExcluded(name, author string) bool {
+	return o.WikiExclusionReason(name, author) != ""
+}
+
+// WikiExclusionReason says which rule excludes a page ("name matches <glob>"
+// or "author <name>"), or "" when the page is kept. The name rule is checked
+// first. WikiExcluded is defined by it, so the two can never disagree.
+func (o ExportOptions) WikiExclusionReason(name, author string) string {
 	for _, pattern := range o.WikiExclude {
 		if ok, err := path.Match(pattern, name); err == nil && ok {
-			return true
+			return "name matches " + pattern
 		}
 	}
 	for _, exclude := range o.WikiExcludeAuthors {
-		if strings.EqualFold(strings.TrimSpace(exclude), strings.TrimSpace(author)) {
+		if sameAuthor(exclude, author) {
+			return "author " + strings.TrimSpace(exclude)
+		}
+	}
+	return ""
+}
+
+// WikiAuthorExcluded reports whether author is listed in wiki_exclude_authors.
+func (o ExportOptions) WikiAuthorExcluded(author string) bool {
+	for _, exclude := range o.WikiExcludeAuthors {
+		if sameAuthor(exclude, author) {
 			return true
 		}
 	}
 	return false
+}
+
+func sameAuthor(a, b string) bool {
+	return strings.EqualFold(strings.TrimSpace(a), strings.TrimSpace(b))
 }
 
 // ImportOptions holds the options for importing data into GitLab
