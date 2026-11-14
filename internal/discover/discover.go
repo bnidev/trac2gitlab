@@ -25,11 +25,15 @@ type Author struct {
 }
 
 type Result struct {
-	Tickets     int      `json:"tickets"`
-	Comments    int      `json:"comments"`
-	WikiPages   int      `json:"wiki_pages"`
-	Attachments int      `json:"attachments"`
-	Authors     []Author `json:"authors"`
+	Tickets   int `json:"tickets"`
+	Comments  int `json:"comments"`
+	WikiPages int `json:"wiki_pages"`
+	// WikiExcluded counts exported pages skipped by wiki_exclude and
+	// wiki_exclude_authors. They are not migrated, so their authors are not
+	// discovered.
+	WikiExcluded int      `json:"wiki_excluded"`
+	Attachments  int      `json:"attachments"`
+	Authors      []Author `json:"authors"`
 }
 
 func Run(cfg *config.Config) (*Result, error) {
@@ -81,8 +85,14 @@ func Run(cfg *config.Config) (*Result, error) {
 	if err != nil {
 		return nil, fmt.Errorf("read wiki export: %w", err)
 	}
-	result.WikiPages = len(pages)
-	for _, page := range pages {
+	for name, page := range pages {
+		// Same predicate as import and validate: an author whose only pages
+		// are excluded has nothing to attribute and need not be mapped.
+		if cfg.ExportOptions.WikiExcluded(name, page.Meta.Author) {
+			result.WikiExcluded++
+			continue
+		}
+		result.WikiPages++
 		add(page.Meta.Author, func(a *Author) { a.Wiki++ })
 		result.Attachments += len(page.Meta.Attachments)
 		for _, attachment := range page.Meta.Attachments {

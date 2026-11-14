@@ -85,3 +85,71 @@ func TestSlug(t *testing.T) {
 		}
 	}
 }
+
+func writeWikiPage(t *testing.T, dir, name, author string, attachmentAuthors ...string) {
+	t.Helper()
+	page := trac.WikiPage{Name: name, Author: author, Version: 1, LastModified: time.Now()}
+	for _, a := range attachmentAuthors {
+		page.Attachments = append(page.Attachments, trac.Attachment{Filename: "f.png", Author: a})
+	}
+	meta, err := json.Marshal(page)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(dir, "wiki", name+".v1.json"), meta, 0644); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(dir, "wiki", name+".v1.md"), []byte("content"), 0644); err != nil {
+		t.Fatal(err)
+	}
+}
+
+func TestRunSkipsExcludedWikiPages(t *testing.T) {
+	dir := t.TempDir()
+	for _, sub := range []string{"tickets", "wiki"} {
+		if err := os.MkdirAll(filepath.Join(dir, sub), 0755); err != nil {
+			t.Fatal(err)
+		}
+	}
+	writeWikiPage(t, dir, "TracGuide", "trac", "trac-attachment-author")
+	writeWikiPage(t, dir, "TracLinks", "someone")
+	writeWikiPage(t, dir, "Notes", "jdoe")
+
+	cfg := &config.Config{ExportOptions: config.ExportOptions{
+		ExportDir:          dir,
+		WikiExcludeAuthors: []string{"trac"},
+		WikiExclude:        []string{"TracL*"},
+	}}
+	result, err := Run(cfg)
+	if err != nil {
+		t.Fatalf("Run: %v", err)
+	}
+	if result.WikiPages != 1 || result.WikiExcluded != 2 {
+		t.Fatalf("wiki pages/excluded = %d/%d, want 1/2", result.WikiPages, result.WikiExcluded)
+	}
+	names := map[string]bool{}
+	for _, a := range result.Authors {
+		names[a.Name] = true
+	}
+	if len(names) != 1 || !names["jdoe"] {
+		t.Fatalf("only the author of a migrated page may be discovered, got %v", names)
+	}
+}
+
+func TestRunWithoutExclusionsKeepsEveryWikiAuthor(t *testing.T) {
+	dir := t.TempDir()
+	for _, sub := range []string{"tickets", "wiki"} {
+		if err := os.MkdirAll(filepath.Join(dir, sub), 0755); err != nil {
+			t.Fatal(err)
+		}
+	}
+	writeWikiPage(t, dir, "TracGuide", "trac")
+	writeWikiPage(t, dir, "Notes", "jdoe")
+	result, err := Run(&config.Config{ExportOptions: config.ExportOptions{ExportDir: dir}})
+	if err != nil {
+		t.Fatalf("Run: %v", err)
+	}
+	if result.WikiPages != 2 || result.WikiExcluded != 0 || len(result.Authors) != 2 {
+		t.Fatalf("empty config must discover everyone, got %+v", result)
+	}
+}

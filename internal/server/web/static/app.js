@@ -633,7 +633,8 @@ async function runDiscover() {
       const body = await res.json();
       await loadUsers();
       setBanner($("usersVerdict"), "warn", "Wrote mappings/users.yaml",
-        body.authors.length + " authors from " + body.tickets + " tickets and " + body.wiki_pages + " wiki pages. Fill in the GitLab usernames, then Validate.");
+        body.authors.length + " authors from " + body.tickets + " tickets and " + body.wiki_pages + " wiki pages" +
+        (body.wiki_excluded ? " (" + body.wiki_excluded + " excluded pages skipped)" : "") + ". Type their GitLab usernames, then Validate.");
     } catch (e) {
       setBanner($("usersVerdict"), "fail", "Discover failed", netMessage(e));
     }
@@ -1022,7 +1023,7 @@ async function select(name, step) {
     if (running) startPolling();
     if (stepState().export && !(app.job && app.job.kind === "export")) {
       setBanner($("exportVerdict"), "ok", "Exported to projects/" + name + "/data/",
-        "Authors were discovered from it into mappings/users.yaml. Run the export again only to refresh the data.");
+        "Next, map the authors on the Identities step. Run the export again only to refresh the data.");
       applyPrimaries();
     }
   } catch (e) {
