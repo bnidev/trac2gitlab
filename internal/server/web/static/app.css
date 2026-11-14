@@ -346,3 +346,6 @@ code,.mono,.input,.code,.log,.kv dd,.proj-name,.table .num,.counts .stat b{
 .table td .input{min-width:180px}
 .table td .muted{margin-top:4px}
 #matchEmailLabel{margin-top:14px}
+#patchHint{font-size:12px;color:var(--ink3)}
+#patchContainer{font:13px ui-monospace,monospace;padding:5px 8px;border:1px solid var(--line);border-radius:6px;background:transparent;color:inherit}
+label[for=patchContainer]{white-space:nowrap}

@@ -2,6 +2,7 @@ package server
 
 import (
 	"net/http"
+	"regexp"
 	"strconv"
 
 	"github.com/bnidev/trac2gitlab/internal/config"
@@ -35,6 +36,12 @@ func (s *Server) handlePatch(w http.ResponseWriter, r *http.Request) {
 	if container == "" && q.Get("omnibus") != "true" {
 		container = "gitlab"
 	}
+	// The name is copied into a shell script the user runs on the GitLab
+	// host, so only docker's own container-name alphabet is accepted.
+	if q.Get("omnibus") != "true" && !validContainerName(container) {
+		http.Error(w, "container must be a Docker container name (letters, digits, _ . -)", http.StatusBadRequest)
+		return
+	}
 	rows, unresolved, err := importer.BuildAuthorPatch(&cfg, client)
 	if err != nil {
 		http.Error(w, err.Error(), http.StatusBadGateway)
@@ -49,3 +56,7 @@ func (s *Server) handlePatch(w http.ResponseWriter, r *http.Request) {
 		"dryRun":     strconv.FormatBool(!apply),
 	})
 }
+
+var containerName = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9_.-]*$`)
+
+func validContainerName(name string) bool { return containerName.MatchString(name) }

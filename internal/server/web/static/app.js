@@ -851,7 +851,7 @@ async function loadPatch() {
   const apply = app.patchApply;
   await busy($("loadPatch"), "Generating…", async () => {
     try {
-      const res = await fetch("/api/patch" + q() + "&apply=" + (apply ? "true" : "false"));
+      const res = await fetch("/api/patch" + q() + "&apply=" + (apply ? "true" : "false") + "&container=" + encodeURIComponent($("patchContainer").value.trim() || "gitlab"));
       if (!res.ok) throw new Error(await errText(res));
       const body = await res.json();
       if (body.shell) {

@@ -291,6 +291,12 @@
             <span class="grow"></span>
             <label class="check"><input type="checkbox" id="patchReviewed"> I ran the dry run and reviewed the output</label>
           </div>
+          <div class="actions">
+            <label class="check" for="patchContainer">Docker container</label>
+            <input id="patchContainer" type="text" value="gitlab" size="18" spellcheck="false" autocomplete="off" aria-describedby="patchHint">
+            <span class="grow"></span>
+            <span class="hint" id="patchHint">Apply unlocks once you tick the box: it confirms you ran the dry run on the GitLab host and read its output.</span>
+          </div>
           <div class="note" id="patchVerdict" role="status" hidden></div>
         </div>
         <div class="panel pad" style="display:flex;flex-direction:column;gap:14px">
