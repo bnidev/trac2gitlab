@@ -147,6 +147,7 @@ const app = {
   tested: {trac: null, gitlab: null},
   patchApply: false,
   userFilter: "all",
+  usersDraft: {},
 };
 
 // c is app for the open project, or a per-project context built by projectOverview.
@@ -351,7 +352,7 @@ function isDirty(kind) {
   return SERVICE_SECRETS[kind].some(id => $(id).value !== "");
 }
 
-function anyDirty() { return isDirty("trac") || isDirty("gitlab") || wikiDirty(); }
+function anyDirty() { return isDirty("trac") || isDirty("gitlab") || wikiDirty() || usersDirty(); }
 
 // Leaving the project drops typed values, passwords included, so ask first.
 function confirmDiscard() {
@@ -535,6 +536,28 @@ async function runPreflight() {
 }
 
 // ---- Identities ----
+// Edits live in app.usersDraft (key -> typed text) until saved. Typing never
+// re-renders the table: that would drop the caret.
+const usersDirty = () => Object.keys(app.usersDraft).length > 0;
+const cleanUser = v => String(v).trim().replace(/^@/, "");
+const savedGitLab = key => { const u = app.users?.users?.find(x => x.key === key); return u && u.resolved ? u.gitlab : ""; };
+
+function userStatus(u) {
+  if (u.key in app.usersDraft) return pill("Unsaved", "warn");
+  const c = u.check;
+  if (c) {
+    return c.status === "found" ? pill("Found · id " + c.id, "ok")
+      : pill("Not found", "fail") + '<div class="muted">' + esc(c.error || "") + "</div>";
+  }
+  return u.resolved ? pill("Filled in", "") : pill("Unresolved", "warn");
+}
+
+function syncUsersDirty() {
+  const dirty = usersDirty();
+  $("saveUsers").disabled = !dirty;
+  $("revertUsers").hidden = !dirty;
+}
+
 function renderUsers() {
   const body = app.users;
   const tbody = $("users");
@@ -544,16 +567,49 @@ function renderUsers() {
   $("cUnres").textContent = unresolved.length;
   $("cMapped").textContent = users.length - unresolved.length;
   $("sUsers").textContent = body?.exists ? (users.length - unresolved.length) + " of " + users.length + " mapped" : "No mapping yet";
+  syncUsersDirty();
   if (!body?.exists) {
-    tbody.innerHTML = '<tr><td colspan="4" class="empty">No mappings/users.yaml yet. Run the export, then press <b>Discover authors</b>.</td></tr>';
+    tbody.innerHTML = '<tr><td colspan="3" class="empty">No mappings/users.yaml yet. Run the export, then press <b>Discover authors</b>.</td></tr>';
     return;
   }
   const list = users.filter(u => app.userFilter === "all" || (app.userFilter === "mapped") === !!u.resolved);
   tbody.innerHTML = list.length ? list.map(u => {
-    const target = u.resolved ? '<span class="mono">@' + esc(u.gitlab) + "</span>" : '<span class="muted">' + (u.action && u.action !== "unresolved" ? esc(u.action) : "“Originally by” footer") + "</span>";
-    return '<tr class="' + (u.resolved ? "" : "warn") + '"><td class="mono">' + esc(u.key) + '</td><td class="detail mono">' + esc((u.aliases || []).join(" · ") || "—") +
-      "</td><td>" + target + "</td><td>" + pill(u.resolved ? "Mapped" : "Unresolved", u.resolved ? "ok" : "warn") + "</td></tr>";
-  }).join("") : '<tr><td colspan="4" class="empty">Nothing in this filter.</td></tr>';
+    const val = u.key in app.usersDraft ? app.usersDraft[u.key] : (u.resolved ? u.gitlab : "");
+    return '<tr data-row="' + esc(u.key) + '" class="' + (u.resolved ? "" : "warn") + '"><td class="detail mono">' + ((u.aliases || []).map(esc).join("<br>") || "—") +
+      '</td><td><input class="input" data-user="' + esc(u.key) + '" value="' + esc(val) + '" placeholder="Originally by footer" autocomplete="off" spellcheck="false" aria-label="GitLab username for ' + esc((u.aliases || [u.key])[0]) + '"></td>' +
+      '<td data-status>' + userStatus(u) + "</td></tr>";
+  }).join("") : '<tr><td colspan="3" class="empty">Nothing in this filter.</td></tr>';
+}
+
+function setUserDraft(key, text) {
+  if (cleanUser(text) === savedGitLab(key)) delete app.usersDraft[key];
+  else app.usersDraft[key] = text;
+  const u = app.users.users.find(x => x.key === key);
+  const cell = document.querySelector('#users tr[data-row="' + CSS.escape(key) + '"] [data-status]');
+  if (u && cell) cell.innerHTML = userStatus(u);
+  syncUsersDirty();
+}
+
+// saveUsers writes the draft. It resolves true when there was nothing to save
+// or the save worked, so callers can stop on false.
+async function saveUsers() {
+  if (!usersDirty()) return true;
+  let saved = false;
+  await busy($("saveUsers"), "Saving…", async () => {
+    try {
+      const res = await fetch("/api/users" + q(), {method: "PUT", body: JSON.stringify({users: app.usersDraft})});
+      if (!res.ok) throw new Error(await errText(res));
+      const n = Object.keys(app.usersDraft).length;
+      app.usersDraft = {};
+      await loadUsers();
+      setNote($("usersResult"), "ok", "Saved " + n + (n === 1 ? " entry" : " entries") + " to mappings/users.yaml.");
+      saved = true;
+    } catch (e) {
+      setNote($("usersResult"), "fail", "Could not save. " + netMessage(e));
+    }
+  });
+  syncUsersDirty();
+  return saved;
 }
 
 async function loadUsers() {
@@ -562,7 +618,7 @@ async function loadUsers() {
   else if (!app.users.exists) setBanner($("usersVerdict"), "", "No mapping yet", "Run the export, then Discover authors.");
   else {
     const un = app.users.users.filter(u => !u.resolved).length;
-    if (un) setBanner($("usersVerdict"), "warn", un + " of " + app.users.users.length + " authors unresolved", "Fill in their GitLab usernames in mappings/users.yaml and press Validate, or accept the “Originally by” footer.");
+    if (un) setBanner($("usersVerdict"), "warn", un + " of " + app.users.users.length + " authors unresolved", "Type their GitLab usernames in the table and press Validate, or leave a field empty to keep the “Originally by” footer.");
     else setBanner($("usersVerdict"), "ok", "All " + app.users.users.length + " authors mapped", "Press Validate to confirm they exist in GitLab.");
   }
   renderUsers();
@@ -587,17 +643,26 @@ async function runDiscover() {
 
 async function validateUsers() {
   if (!app.project) return;
-  await busy($("validateUsers"), "Validating…", async () => {
+  if (!(await saveUsers())) return;
+  $("usersResult").hidden = true;
+  await busy($("validateUsers"), "Checking GitLab…", async () => {
     try {
       const res = await fetch("/api/users/validate" + q(), {method: "POST"});
       if (!res.ok) throw new Error(await errText(res));
       const body = await res.json();
       if (body.users) app.users = {exists: true, users: body.users};
       renderUsers();
-      if (body.error) setBanner($("usersVerdict"), "fail", "Validation failed", body.error);
-      else if (body.ok) setBanner($("usersVerdict"), "ok", "All " + body.total + " identities resolved", "Every author keeps their GitLab identity.");
-      else setBanner($("usersVerdict"), "warn", body.unresolved.length + " of " + body.total + " unresolved",
-        body.unresolved.join(", ") + " will get an “Originally by …” footer and are skipped by the patch.");
+      const el = $("usersVerdict");
+      const missing = body.missing || [];
+      const unresolved = body.unresolved || [];
+      const unverified = !body.gitlabChecked && body.gitlabNote;
+      if (body.error) setBanner(el, "fail", "Validation failed", body.error);
+      else if (missing.length) setBanner(el, "fail", missing.length + " of " + body.total + " usernames not found in GitLab",
+        "Fix them in the table, or empty the field to keep the “Originally by …” footer.");
+      else if (unresolved.length) setBanner(el, "warn", unresolved.length + " of " + body.total + " unresolved",
+        "They get an “Originally by …” footer and are skipped by the patch." + (unverified ? " " + body.gitlabNote : ""));
+      else if (body.ok && body.gitlabChecked) setBanner(el, "ok", "All " + body.total + " identities exist in GitLab", "Every filled-in username was looked up in the target GitLab.");
+      else setBanner(el, "warn", unverified && !body.ok ? "Could not verify the usernames in GitLab" : "All " + body.total + " identities are filled in", body.gitlabNote || "");
     } catch (e) {
       setBanner($("usersVerdict"), "fail", "Validation failed", netMessage(e));
     }
@@ -936,6 +1001,8 @@ async function select(name, step) {
   app.tested = {trac: null, gitlab: null};
   app.job = null;
   resetWiki();
+  app.usersDraft = {};
+  $("usersResult").hidden = true;
   if (pollTimer) clearInterval(pollTimer);
   showWizard();
   $("projectSelect").value = name;
@@ -990,6 +1057,9 @@ document.addEventListener("DOMContentLoaded", async () => {
   $("runPreflight").addEventListener("click", runPreflight);
   $("runDiscover").addEventListener("click", runDiscover);
   $("validateUsers").addEventListener("click", validateUsers);
+  $("users").addEventListener("input", e => { if (e.target.dataset.user !== undefined) setUserDraft(e.target.dataset.user, e.target.value); });
+  $("saveUsers").addEventListener("click", saveUsers);
+  $("revertUsers").addEventListener("click", () => { app.usersDraft = {}; renderUsers(); });
   document.querySelectorAll("#userTabs .tab").forEach(t => t.addEventListener("click", () => {
     app.userFilter = t.dataset.filter;
     document.querySelectorAll("#userTabs .tab").forEach(x => x.setAttribute("aria-selected", String(x === t)));

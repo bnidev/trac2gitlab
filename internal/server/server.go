@@ -56,6 +56,7 @@ func (s *Server) routes() {
 	s.mux.HandleFunc("GET /api/preflight", s.handleReport("reports/preflight.md"))
 	s.mux.HandleFunc("POST /api/preflight/run", s.handlePreflightRun)
 	s.mux.HandleFunc("GET /api/users", s.handleUsers)
+	s.mux.HandleFunc("PUT /api/users", s.handlePutUsers)
 	s.mux.HandleFunc("POST /api/users/validate", s.handleUsersValidate)
 	s.mux.HandleFunc("POST /api/discover/run", s.handleDiscoverRun)
 	s.mux.HandleFunc("POST /api/export/run", s.handleExportRun)

@@ -183,7 +183,7 @@
       <section class="step-pane" id="pane-identities" hidden>
         <div class="page-head">
           <div class="titles"><h1>Map Trac authors to GitLab users</h1>
-            <p class="lead">Read from <code class="pdir"></code>mappings/users.yaml. Edit that file to fill in GitLab usernames, then validate. Nobody is guessed.</p></div>
+            <p class="lead">Type each author's GitLab username. An empty field keeps the “Originally by …” footer. Saved to <code class="pdir"></code>mappings/users.yaml. Nobody is guessed.</p></div>
           <button class="btn" id="runDiscover" type="button"><span data-icon="search"></span>Discover authors</button>
           <button class="btn primary" id="validateUsers" type="button"><span data-icon="user-check"></span>Validate</button>
         </div>
@@ -195,10 +195,16 @@
         </div>
         <div class="table-wrap">
           <table class="table">
-            <thead><tr><th>Trac author</th><th>Aliases</th><th>GitLab user</th><th class="w-status">Status</th></tr></thead>
-            <tbody id="users"><tr><td colspan="4" class="empty">No authors loaded.</td></tr></tbody>
+            <thead><tr><th>Matches Trac author</th><th>GitLab user</th><th class="w-user-status">Status</th></tr></thead>
+            <tbody id="users"><tr><td colspan="3" class="empty">No authors loaded.</td></tr></tbody>
           </table>
         </div>
+        <div class="actions">
+          <button class="btn primary" id="saveUsers" type="button" disabled><span data-icon="save"></span>Save mapping</button>
+          <button class="btn" id="revertUsers" type="button" hidden>Revert</button>
+          <span class="muted">Validate saves pending edits first, then looks each username up in GitLab.</span>
+        </div>
+        <div class="note" id="usersResult" role="status" hidden></div>
         <div class="note"><span data-icon="info"></span><span>Unresolved authors are imported with an “Originally by …” footer and skipped by the author patch. Their content is never attributed to the migration account.</span></div>
         <div class="actions"><button class="btn" data-goto="export" type="button"><span data-icon="arrow-left"></span>Back</button><span class="grow"></span><button class="btn primary" data-goto="preflight" type="button">Continue to preflight<span data-icon="arrow-right"></span></button></div>
       </section>

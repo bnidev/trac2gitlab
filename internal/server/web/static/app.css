@@ -340,3 +340,8 @@ code,.mono,.input,.code,.log,.kv dd,.proj-name,.table .num,.counts .stat b{
   background:transparent;color:var(--ink3);cursor:pointer;padding:0}
 .chip-rule button:hover{background:var(--line);color:var(--ink)}
 .note .btn{margin-left:auto;flex:none}
+
+/* Identities table */
+.table .w-user-status{width:210px}
+.table td .input{min-width:180px}
+.table td .muted{margin-top:4px}
