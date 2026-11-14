@@ -44,6 +44,10 @@ cannot set an author, so this is a one-time server-side step using
    Give the user the new block to run on the host. The engine does not execute
    Rails itself.
 
+   `patch` warns on stderr about unresolved authors and exits 0. Show the user
+   that list; they accepted it at preflight. Treat a non-zero exit as a real
+   failure and report it.
+
 5. **Recheck.**
    ```bash
    trac2gitlab validate --project-dir projects/<name>

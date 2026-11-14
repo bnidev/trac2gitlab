@@ -98,6 +98,11 @@ Emits a copy-paste shell block that sets `issues.author_id` and
 `notes.author_id` via `gitlab-rails runner`. Dry-run by default; `--apply`
 emits the applying version.
 
+Authors without a GitLab user are skipped. `patch` lists them as a warning on
+stderr and still exits 0, because it only prints the script and you run it on
+the GitLab host. Those items keep their "Originally by ..." footer. It exits
+non-zero only on a real failure, such as an unreachable GitLab.
+
 | Flag | Meaning |
 |---|---|
 | `--apply` | Set `DRY_RUN = false` in the emitted script |

@@ -2,6 +2,7 @@ package cli
 
 import (
 	"fmt"
+	"io"
 	"strings"
 
 	"github.com/bnidev/trac2gitlab/internal/app"
@@ -32,9 +33,10 @@ func patchCmd(ctx *app.AppContext) *cobra.Command {
 			ruby := importer.RenderAuthorPatch(rows, ctx.Config.GitLab.ProjectID, apply)
 			fmt.Print(importer.RenderShell(ruby, container, omnibus))
 
-			if len(unresolved) > 0 {
-				return fmt.Errorf("%d unresolved author(s): %s", len(unresolved), strings.Join(unresolved, ", "))
-			}
+			// The script is complete for every mapped author, and the user
+			// accepted the unresolved ones at preflight. This is a warning, not a
+			// failure: the CLI only prints the script, a person runs it.
+			warnUnresolvedPatch(cmd.ErrOrStderr(), unresolved)
 			return nil
 		},
 	}
@@ -42,4 +44,14 @@ func patchCmd(ctx *app.AppContext) *cobra.Command {
 	cmd.Flags().BoolVar(&omnibus, "omnibus", false, "emit commands for a host install (no docker exec)")
 	cmd.Flags().BoolVar(&apply, "apply", false, "set DRY_RUN = false in the emitted script")
 	return cmd
+}
+
+// warnUnresolvedPatch lists the items the patch skips because their author has
+// no GitLab user. They keep the "Originally by ..." footer.
+func warnUnresolvedPatch(w io.Writer, unresolved []string) {
+	if len(unresolved) == 0 {
+		return
+	}
+	_, _ = fmt.Fprintf(w, "warning: %d unresolved author(s) skipped; they keep the \"Originally by ...\" footer: %s\n",
+		len(unresolved), strings.Join(unresolved, ", "))
 }
