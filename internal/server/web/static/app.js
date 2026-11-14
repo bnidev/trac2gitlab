@@ -749,6 +749,7 @@ async function pollJob() {
     await refreshStatus();
     if (app.job?.kind === "export" && app.job.status === "completed") await refreshWiki().catch(() => {});
     renderSteps();
+    updateExecuteButton();
     return true;
   }
   return false;
