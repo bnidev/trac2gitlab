@@ -707,7 +707,10 @@ function renderPlan() {
   document.querySelectorAll("[data-plan]").forEach(el => { el.innerHTML = html; });
   document.querySelectorAll("[data-goto-dry]").forEach(b => b.addEventListener("click", () => showStep("dryrun")));
   $("sCounts").innerHTML = names.length ? names.map(n => '<div class="stat"><span>' + esc(titleCase(n)) + '</span><b>' + (phases[n].Total || 0).toLocaleString() + "</b></div>").join("")
-    : '<span class="muted">Counts appear after the dry-run.</span>';
+    : app.exportSum?.exists ? [["Issues", app.exportSum.tickets], ["Attachments", app.exportSum.attachments], ["Wiki", app.exportSum.wikiPages]]
+        .map(([l, v]) => '<div class="stat"><span>' + l + '</span><b>' + v.toLocaleString() + "</b></div>").join("") +
+        '<span class="muted small">From the export. The dry-run plans the exact counts.</span>'
+    : '<span class="muted">Counts appear after the export.</span>';
 }
 
 async function refreshStatus() {
@@ -746,6 +749,8 @@ async function loadExportCounts() {
   const el = $("exportCounts");
   try {
     const sum = await getJSON("/api/export/summary" + q());
+    app.exportSum = sum;
+    renderPlan();
     if (!sum.exists) { el.hidden = true; return; }
     el.textContent = "Exported: " + sum.tickets + " tickets, " + sum.comments + " comments, " +
       sum.attachments + " attachments, " + sum.wikiPages + " wiki pages" +
@@ -1030,6 +1035,7 @@ async function select(name, step) {
   app.project = name;
   app.tested = {trac: null, gitlab: null};
   app.job = null;
+  app.exportSum = null;
   resetWiki();
   app.usersDraft = {};
   app.matchTouched = false;
