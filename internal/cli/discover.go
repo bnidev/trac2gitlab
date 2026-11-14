@@ -7,7 +7,6 @@ import (
 
 	"github.com/bnidev/trac2gitlab/internal/app"
 	"github.com/bnidev/trac2gitlab/internal/discover"
-	"github.com/bnidev/trac2gitlab/pkg/gitlab"
 	"github.com/spf13/cobra"
 )
 
@@ -23,14 +22,7 @@ func discoverCmd(ctx *app.AppContext) *cobra.Command {
 				return err
 			}
 			if matchGitLab {
-				if ctx.Config.GitLab.Token == "" {
-					return fmt.Errorf("--match-gitlab needs a GitLab token (GITLAB_TOKEN in the project's .env)")
-				}
-				client, err := gitlab.NewGitLabClient(ctx.Config)
-				if err != nil {
-					return err
-				}
-				if err := discover.MatchEmails(result, discover.NewGitLabMatcher(client)); err != nil {
+				if err := discover.MatchGitLab(ctx.Config, result); err != nil {
 					return fmt.Errorf("--match-gitlab: %w", err)
 				}
 			}

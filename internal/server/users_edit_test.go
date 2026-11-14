@@ -247,3 +247,34 @@ func TestValidateUsersReportsUnreachableGitLab(t *testing.T) {
 		t.Errorf("a mapping that could not be verified must not report ok")
 	}
 }
+
+func TestPutUsersDemotesEmailConfidenceOnlyWhenEdited(t *testing.T) {
+	users := `users:
+    a@x.test:
+        trac_email: a@x.test
+        gitlab: alice
+        confidence: email
+    b@x.test:
+        trac_email: b@x.test
+        gitlab: bob
+        confidence: email
+`
+	srv, _ := newUsersProject(t, "", users)
+	_, before := serve(t, srv, "GET", "/api/users?project=demo", "")
+	if rowsByKey(t, before)["a@x.test"]["confidence"] != "email" {
+		t.Fatalf("the table must expose confidence, got %v", rowsByKey(t, before)["a@x.test"])
+	}
+
+	// a is changed by hand, b is saved with the value it already had.
+	if code, _ := serve(t, srv, "PUT", "/api/users?project=demo", `{"users":{"a@x.test":"alicia","b@x.test":"Bob"}}`); code != http.StatusOK {
+		t.Fatalf("PUT status %d", code)
+	}
+	_, after := serve(t, srv, "GET", "/api/users?project=demo", "")
+	rows := rowsByKey(t, after)
+	if rows["a@x.test"]["confidence"] != "manual" || rows["a@x.test"]["gitlab"] != "alicia" {
+		t.Errorf("an edited entry is no longer an email match: %v", rows["a@x.test"])
+	}
+	if rows["b@x.test"]["confidence"] != "email" {
+		t.Errorf("an unchanged entry keeps its email provenance: %v", rows["b@x.test"])
+	}
+}

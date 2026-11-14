@@ -148,6 +148,7 @@ const app = {
   patchApply: false,
   userFilter: "all",
   usersDraft: {},
+  hasGitlabToken: false,
 };
 
 // c is app for the open project, or a per-project context built by projectOverview.
@@ -411,6 +412,8 @@ async function loadConnection() {
   $("tracHtaccessFields").hidden = !tracGate;
   $("gitlabHtaccess").checked = gitlabGate;
   $("gitlabHtaccessFields").hidden = !gitlabGate;
+  app.hasGitlabToken = !!body.hasGitlabToken;
+  if (app.users) renderUsers();
   for (const [id, has] of [["fTracPass", body.hasTracPassword], ["fTracHtPass", body.hasTracGatePassword], ["fGitlabHtPass", body.hasGitlabGatePassword], ["fGitlabToken", body.hasGitlabToken]]) {
     $(id).value = "";
     $(id).placeholder = has ? STORED : "Only sent, never shown";
@@ -545,11 +548,13 @@ const savedGitLab = key => { const u = app.users?.users?.find(x => x.key === key
 function userStatus(u) {
   if (u.key in app.usersDraft) return pill("Unsaved", "warn");
   const c = u.check;
+  // An email match is a proposal: keep saying so until someone edits it.
+  const origin = u.resolved && u.confidence === "email" ? '<div class="muted">Matched by email</div>' : "";
   if (c) {
-    return c.status === "found" ? pill("Found · id " + c.id, "ok")
-      : pill("Not found", "fail") + '<div class="muted">' + esc(c.error || "") + "</div>";
+    return (c.status === "found" ? pill("Found · id " + c.id, "ok")
+      : pill("Not found", "fail") + '<div class="muted">' + esc(c.error || "") + "</div>") + origin;
   }
-  return u.resolved ? pill("Filled in", "") : pill("Unresolved", "warn");
+  return (u.resolved ? pill("Filled in", "") : pill("Unresolved", "warn")) + origin;
 }
 
 function syncUsersDirty() {
@@ -568,6 +573,12 @@ function renderUsers() {
   $("cMapped").textContent = users.length - unresolved.length;
   $("sUsers").textContent = body?.exists ? (users.length - unresolved.length) + " of " + users.length + " mapped" : "No mapping yet";
   syncUsersDirty();
+  // Matching needs a stored token, and Discover only runs while no mapping exists.
+  $("matchEmail").disabled = !app.hasGitlabToken || !!body?.exists;
+  if (!app.hasGitlabToken) $("matchEmail").checked = false;
+  else if (!body?.exists && !app.matchTouched) $("matchEmail").checked = true;
+  $("matchEmailLabel").title = !app.hasGitlabToken ? "Save a GitLab token on the Connect step to match by email."
+    : body?.exists ? "Discover only runs while there is no mapping." : "Needs an administrator token: GitLab hides other users' emails from everyone else.";
   if (!body?.exists) {
     tbody.innerHTML = '<tr><td colspan="3" class="empty">No mappings/users.yaml yet. Run the export, then press <b>Discover authors</b>.</td></tr>';
     return;
@@ -628,13 +639,15 @@ async function runDiscover() {
   if (!app.project) return;
   await busy($("runDiscover"), "Discovering…", async () => {
     try {
-      const res = await fetch("/api/discover/run" + q(), {method: "POST"});
+      const match = $("matchEmail").checked && !$("matchEmail").disabled;
+      const res = await fetch("/api/discover/run" + q() + (match ? "&matchGitlab=true" : ""), {method: "POST"});
       if (!res.ok) throw new Error(await errText(res));
       const body = await res.json();
       await loadUsers();
       setBanner($("usersVerdict"), "warn", "Wrote mappings/users.yaml",
         body.authors.length + " authors from " + body.tickets + " tickets and " + body.wiki_pages + " wiki pages" +
-        (body.wiki_excluded ? " (" + body.wiki_excluded + " excluded pages skipped)" : "") + ". Type their GitLab usernames, then Validate.");
+        (body.wiki_excluded ? " (" + body.wiki_excluded + " excluded pages skipped)" : "") + ". " +
+        (match ? body.email_matched + " of " + body.authors.length + " matched by email in GitLab, so check those. " : "") + "Type the other GitLab usernames, then Validate.");
     } catch (e) {
       setBanner($("usersVerdict"), "fail", "Discover failed", netMessage(e));
     }
@@ -1003,6 +1016,7 @@ async function select(name, step) {
   app.job = null;
   resetWiki();
   app.usersDraft = {};
+  app.matchTouched = false;
   $("usersResult").hidden = true;
   if (pollTimer) clearInterval(pollTimer);
   showWizard();
@@ -1060,6 +1074,7 @@ document.addEventListener("DOMContentLoaded", async () => {
   $("validateUsers").addEventListener("click", validateUsers);
   $("users").addEventListener("input", e => { if (e.target.dataset.user !== undefined) setUserDraft(e.target.dataset.user, e.target.value); });
   $("saveUsers").addEventListener("click", saveUsers);
+  $("matchEmail").addEventListener("change", () => { app.matchTouched = true; });
   $("revertUsers").addEventListener("click", () => { app.usersDraft = {}; renderUsers(); });
   document.querySelectorAll("#userTabs .tab").forEach(t => t.addEventListener("click", () => {
     app.userFilter = t.dataset.filter;

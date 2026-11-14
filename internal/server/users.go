@@ -25,6 +25,9 @@ type UserRow struct {
 	Action   string   `json:"action"`
 	Resolved bool     `json:"resolved"`
 	Aliases  []string `json:"aliases"`
+	// Confidence says how the entry was made: "manual", or "email" for a
+	// match found by `discover --match-gitlab`.
+	Confidence string `json:"confidence"`
 	// Check is the GitLab lookup of Name, present only when GitLab was asked.
 	Check *UserCheck `json:"check,omitempty"`
 }
@@ -227,6 +230,14 @@ func (s *Server) handlePutUsers(w http.ResponseWriter, r *http.Request) {
 	root := doc.Content[0]
 	for key, name := range names {
 		entry := []string{"users", key}
+		// An email match that a person then changes is a manual mapping now.
+		// Saving the same value again keeps its provenance.
+		if !strings.EqualFold(current[key].GitLab, name) && current[key].Confidence == "email" {
+			if err := setYAMLString(root, append(entry, "confidence"), "manual"); err != nil {
+				http.Error(w, err.Error(), http.StatusInternalServerError)
+				return
+			}
+		}
 		if name == "" {
 			deleteYAMLKey(root, append(entry, "gitlab"))
 			if err := setYAMLString(root, append(entry, "action"), "unresolved"); err != nil {
@@ -326,13 +337,15 @@ func toRows(m *identity.Mapping) []UserRow {
 			Action:   u.Action,
 			Resolved: u.Resolved(),
 			Aliases:  u.Aliases(),
+
+			Confidence: u.Confidence,
 		})
 	}
 	return rows
 }
 
 // handleDiscoverRun mirrors `discover --write-users mappings/users.yaml`:
-// it reads only the local export and writes a users.yaml skeleton. An
+// it reads only the local export (and asks GitLab only with matchGitlab=true) and writes a users.yaml skeleton. An
 // existing users.yaml is never overwritten; the user edits it instead.
 func (s *Server) handleDiscoverRun(w http.ResponseWriter, r *http.Request) {
 	dir := ResolveProject(s.Root, r.URL.Query().Get("project"))
@@ -350,6 +363,14 @@ func (s *Server) handleDiscoverRun(w http.ResponseWriter, r *http.Request) {
 	if err != nil {
 		http.Error(w, err.Error(), http.StatusBadRequest)
 		return
+	}
+	// Same all-or-nothing rule as `discover --match-gitlab`: if matching cannot
+	// run, say why and write no users.yaml, so the user can retry without it.
+	if r.URL.Query().Get("matchGitlab") == "true" {
+		if err := discover.MatchGitLab(&cfg, result); err != nil {
+			http.Error(w, "Could not match by email: "+err.Error(), http.StatusBadRequest)
+			return
+		}
 	}
 	if err := discover.WriteUsers(cfg.ImportOptions.UsersFile, result); err != nil {
 		http.Error(w, err.Error(), http.StatusInternalServerError)

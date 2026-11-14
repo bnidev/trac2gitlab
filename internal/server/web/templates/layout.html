@@ -183,7 +183,8 @@
       <section class="step-pane" id="pane-identities" hidden>
         <div class="page-head">
           <div class="titles"><h1>Map Trac authors to GitLab users</h1>
-            <p class="lead">Type each author's GitLab username. An empty field keeps the “Originally by …” footer. Saved to <code class="pdir"></code>mappings/users.yaml. Nobody is guessed.</p></div>
+            <p class="lead">Type each author's GitLab username. An empty field keeps the “Originally by …” footer. Saved to <code class="pdir"></code>mappings/users.yaml. Nobody is guessed.</p>
+            <label class="switch" id="matchEmailLabel"><input type="checkbox" id="matchEmail" disabled> Match by email in GitLab when discovering</label></div>
           <button class="btn" id="runDiscover" type="button"><span data-icon="search"></span>Discover authors</button>
           <button class="btn primary" id="validateUsers" type="button"><span data-icon="user-check"></span>Validate</button>
         </div>

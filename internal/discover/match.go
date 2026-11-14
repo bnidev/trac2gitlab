@@ -6,6 +6,7 @@ import (
 	"net/mail"
 	"strings"
 
+	"github.com/bnidev/trac2gitlab/internal/config"
 	"github.com/bnidev/trac2gitlab/pkg/gitlab"
 )
 
@@ -56,6 +57,19 @@ func MatchEmails(r *Result, m EmailMatcher) error {
 	}
 	r.EmailMatched = len(found)
 	return nil
+}
+
+// MatchGitLab runs MatchEmails against the GitLab the project is configured
+// for. The CLI and the wizard both call it, so they cannot drift apart.
+func MatchGitLab(cfg *config.Config, r *Result) error {
+	if cfg.GitLab.Token == "" {
+		return errors.New("matching needs a GitLab token (GITLAB_TOKEN in the project's .env)")
+	}
+	client, err := gitlab.NewGitLabClient(cfg)
+	if err != nil {
+		return err
+	}
+	return MatchEmails(r, NewGitLabMatcher(client))
 }
 
 // extractEmail returns the lower-cased address in a Trac author string such
