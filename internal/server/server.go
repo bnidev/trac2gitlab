@@ -60,6 +60,7 @@ func (s *Server) routes() {
 	s.mux.HandleFunc("POST /api/users/validate", s.handleUsersValidate)
 	s.mux.HandleFunc("POST /api/discover/run", s.handleDiscoverRun)
 	s.mux.HandleFunc("POST /api/export/run", s.handleExportRun)
+	s.mux.HandleFunc("GET /api/export/summary", s.handleExportSummary)
 	s.mux.HandleFunc("GET /api/wiki", s.handleWiki)
 	s.mux.HandleFunc("POST /api/wiki/preview", s.handleWikiPreview)
 	s.mux.HandleFunc("PUT /api/wiki/exclusions", s.handlePutWikiExclusions)

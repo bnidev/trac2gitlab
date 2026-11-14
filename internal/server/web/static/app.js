@@ -742,12 +742,27 @@ function renderJob() {
   if (job.kind === "execute") setNote($("executeVerdict"), kind, title + ". " + detail);
 }
 
+async function loadExportCounts() {
+  const el = $("exportCounts");
+  try {
+    const sum = await getJSON("/api/export/summary" + q());
+    if (!sum.exists) { el.hidden = true; return; }
+    el.textContent = "Exported: " + sum.tickets + " tickets, " + sum.comments + " comments, " +
+      sum.attachments + " attachments, " + sum.wikiPages + " wiki pages" +
+      (sum.wikiExcluded ? " (" + sum.wikiExcluded + " more excluded)" : "") + ".";
+    el.hidden = false;
+  } catch { el.hidden = true; }
+}
+
 async function pollJob() {
   app.job = await getJSON("/api/job" + q());
   renderJob();
   if (!app.job || app.job.exists === false || app.job.status !== "running") {
     await refreshStatus();
-    if (app.job?.kind === "export" && app.job.status === "completed") await refreshWiki().catch(() => {});
+    if (app.job?.kind === "export" && app.job.status === "completed") {
+      await refreshWiki().catch(() => {});
+      await loadExportCounts();
+    }
     renderSteps();
     updateExecuteButton();
     return true;
@@ -1033,7 +1048,7 @@ async function select(name, step) {
   setPatchMode(false);
   setChips();
   try {
-    await Promise.all([loadConnection(), loadPreflight(), loadUsers(), refreshStatus(), loadValidation(), loadWiki()]);
+    await Promise.all([loadConnection(), loadPreflight(), loadUsers(), refreshStatus(), loadValidation(), loadWiki(), loadExportCounts()]);
     const running = !(await pollJob());
     if (running) startPolling();
     if (stepState().export && !(app.job && app.job.kind === "export")) {
