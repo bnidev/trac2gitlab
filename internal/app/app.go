@@ -8,8 +8,6 @@ import (
 	"github.com/bnidev/trac2gitlab/internal/pipeline"
 )
 
-var AppVersion = "0.0.0"
-
 type AppContext struct {
 	Logger     *slog.Logger
 	Config     *config.Config

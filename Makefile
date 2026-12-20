@@ -10,8 +10,10 @@ export:
 migrate:
 	go run ./cmd/trac2gitlab migrate
 
+VERSION ?= $(shell git describe --tags --always --dirty 2>/dev/null || echo dev)
+
 build:
-	go build -o ./build/trac2gitlab ./cmd/trac2gitlab
+	go build -ldflags "-X github.com/bnidev/trac2gitlab/internal/app.AppVersion=$(VERSION)" -o ./build/trac2gitlab ./cmd/trac2gitlab
 
 test:
 	go test -v -p=4 $(shell find . -type f -name '*_test.go' -exec dirname {} \; | sort -u)

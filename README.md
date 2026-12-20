@@ -60,6 +60,22 @@ If you're using another version, some methods may not be available or may behave
 - Access to a Trac instance with XML-RPC enabled
 - GitLab project with API access token
 
+## Install
+
+Download the archive for your Linux machine (`amd64` for Intel and AMD,
+`arm64` for ARM) from the
+[latest release](https://github.com/bnidev/trac2gitlab/releases/latest),
+check it against `checksums.txt`, and unpack it:
+
+```bash
+sha256sum --check --ignore-missing checksums.txt
+tar -xzf trac2gitlab_*_linux_amd64.tar.gz
+./trac2gitlab version
+```
+
+The binary has no other dependencies. Changes are listed in
+[CHANGELOG.md](CHANGELOG.md).
+
 ## Running the tool (from source)
 
 1. Clone the repository
