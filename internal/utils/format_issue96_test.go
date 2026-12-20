@@ -70,3 +70,16 @@ func TestConvertNestedLists(t *testing.T) {
 		"list then quote":   {in: " * a\n\n  quoted", want: "* a\n\n> quoted"},
 	})
 }
+
+func TestConvertTableOfContents(t *testing.T) {
+	runConversionCases(t, map[string]conversionCase{
+		"toc":                {in: "[[TOC]]", want: "[[_TOC_]]"},
+		"page outline":       {in: "[[PageOutline]]", want: "[[_TOC_]]"},
+		"in text":            {in: "= A =\n[[PageOutline]]\ntext", want: "# A\n[[_TOC_]]\ntext"},
+		"outline options":    {in: "[[PageOutline(2-3, Contents, inline)]]", want: "[[_TOC_]]", warnings: 1},
+		"outline empty args": {in: "[[PageOutline()]]", want: "[[_TOC_]]"},
+		"toc page list":      {in: "[[TOC(PageA, PageB)]]", want: "[[TOC(PageA, PageB)]]", warnings: 1},
+		"other page link":    {in: "[[TOCHelp]]", want: "[TOCHelp](TOCHelp.md)"},
+		"in table":           {in: "||[[TOC]]||", want: "| [[_TOC_]] |\n| --- |"},
+	})
+}

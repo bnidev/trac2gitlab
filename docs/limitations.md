@@ -44,6 +44,9 @@ exactly stays in the text and is logged as a warning during the export.
   its own anchors from the heading text, so links to the old anchor break.
 - Lettered and roman lists (`a.`, `i.`) become numbered lists. Markdown has no
   other kind. Nesting is kept.
+- `[[TOC]]` and `[[PageOutline]]` become GitLab's `[[_TOC_]]`, which takes no
+  options: PageOutline options such as levels or a title are dropped.
+  `[[TOC(PageA, PageB)]]`, a list of other pages, is kept as it is.
 
 ## Target project
 

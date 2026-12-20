@@ -78,6 +78,10 @@ func ConvertTracToMarkdown(input string) (string, []string) {
 		return "[" + label + "](" + page + ".md)"
 	})
 
+	// [[TOC]] and [[PageOutline]] → GitLab's table of contents. Kept aside, so
+	// the link rule below does not take [[_TOC_]] for a page.
+	input = convertTableOfContents(input, code.keep, warn)
+
 	// Trac inline links/anchors: [[Page]], [[Page|label]], [[#anchor|label]].
 	// Macros like [[Image(...)]] are left for the importer (they need URLs).
 	input = convertTracLinks(input)
@@ -113,6 +117,7 @@ var (
 	reTracEscape   = regexp.MustCompile(`(^|\s)!(\w)`)
 	reListItem     = regexp.MustCompile(`^( *)([*-]|\d+\.|[a-zA-Z]\.|[ivxIVX]{1,5}\.)[ \t]+(.*)$`)
 	reLetterMarker = regexp.MustCompile(`^[a-zA-Z]+\.$`)
+	reTOCMacro     = regexp.MustCompile(`\[\[(TOC|PageOutline)(?:\(([^)]*)\))?\]\]`)
 	// = Heading =, with optional closing equals signs and an explicit anchor.
 	reHeading       = regexp.MustCompile(`(?m)^(={1,6})[ \t]*(.+?)[ \t]*(\r?)$`)
 	reHeadingAnchor = regexp.MustCompile(`[ \t]+(#\S+)$`)
@@ -171,6 +176,26 @@ func convertLists(input string, keep func(string) string) string {
 		lines[i] = keep(strings.Repeat(" ", prefix)+marker+" ") + m[3]
 	}
 	return strings.Join(lines, "\n")
+}
+
+// convertTableOfContents rewrites [[TOC]] and [[PageOutline]] as [[_TOC_]].
+// GitLab's table of contents takes no options, so PageOutline options (levels,
+// title, inline) are dropped with a warning. [[TOC(PageA, PageB)]] lists other
+// pages, which GitLab cannot do, so it is kept with a warning.
+func convertTableOfContents(input string, keep func(string) string, warn func(string, ...any)) string {
+	return reTOCMacro.ReplaceAllStringFunc(input, func(m string) string {
+		parts := reTOCMacro.FindStringSubmatch(m)
+		args := strings.TrimSpace(parts[2])
+		switch {
+		case args == "":
+		case parts[1] == "PageOutline":
+			warn("%s options dropped: GitLab's table of contents takes none", m)
+		default:
+			warn("%s kept: GitLab's table of contents cannot list other pages", m)
+			return m
+		}
+		return keep("[[_TOC_]]")
+	})
 }
 
 // convertCodeBlocks turns Trac {{{ ... }}} blocks into fenced code. Trac emits
