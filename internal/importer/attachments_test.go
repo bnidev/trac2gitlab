@@ -111,10 +111,10 @@ func TestResolveAttachmentRefs(t *testing.T) {
 	}
 	in := `see attachment:"sketch.png" and [[Image(shot.jpg, 400)]] but not attachment:"nope.txt"`
 	want := `see [sketch.png](https://gl/uploads/1) and ![shot.jpg](https://gl/uploads/2) but not attachment:"nope.txt"`
-	if got := resolveAttachmentRefs(in, ticket, index); got != want {
+	if got, _ := resolveAttachmentRefs(in, ticketAttachmentURL(ticket.ID, index)); got != want {
 		t.Errorf("resolveAttachmentRefs:\n got %q\nwant %q", got, want)
 	}
-	if got := resolveAttachmentRefs(want, ticket, index); got != want {
+	if got, _ := resolveAttachmentRefs(want, ticketAttachmentURL(ticket.ID, index)); got != want {
 		t.Errorf("resolveAttachmentRefs not idempotent: %q", got)
 	}
 }

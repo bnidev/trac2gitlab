@@ -84,13 +84,17 @@ func ImportWiki(client *gitlab.Client, cfg *config.Config) (Result, error) {
 			continue
 		}
 
-		section, err := uploadWikiAttachments(client, project.ID, cfg, name, page.Meta.Attachments, attachmentMap, attachmentIndex, attachmentsPath)
-		if err != nil {
+		if err := uploadWikiAttachments(client, project.ID, cfg, name, page.Meta.Attachments, attachmentMap, attachmentIndex, attachmentsPath); err != nil {
 			result.fail(err)
 			slog.Error("Skipping wiki page", "page", name, "errorMsg", err)
 			continue
 		}
-		body := wikiContent(string(content)+section, page.Meta)
+		text, kept := resolveWikiAttachmentRefs(string(content), name, attachmentIndex)
+		for _, ref := range kept {
+			slog.Warn("Attachment reference kept: no uploaded attachment of this page", "page", name, "reference", ref)
+		}
+		section := wikiAttachmentSection(name, page.Meta.Attachments, attachmentIndex, text)
+		body := wikiContent(text+section, page.Meta)
 		body = refs.Rewrite(body)
 
 		if current, ok := bySlug[WikiSlugKey(name)]; ok {
@@ -225,7 +229,7 @@ func (m *wikiAttachmentMapping) forTarget(target string) {
 	m.Attachments, m.others = SplitByTarget(m.Attachments, target, func(r wikiAttachmentRecord) string { return r.Target })
 }
 
-func uploadWikiAttachments(client *gitlab.Client, projectID any, cfg *config.Config, page string, attachments []trac.Attachment, mapping *wikiAttachmentMapping, index map[string]wikiAttachmentRecord, mappingPath string) (string, error) {
+func uploadWikiAttachments(client *gitlab.Client, projectID any, cfg *config.Config, page string, attachments []trac.Attachment, mapping *wikiAttachmentMapping, index map[string]wikiAttachmentRecord, mappingPath string) error {
 	for _, attachment := range attachments {
 		key := wikiAttachmentKey(page, attachment.Filename)
 		if _, ok := index[key]; ok {
@@ -236,15 +240,15 @@ func uploadWikiAttachments(client *gitlab.Client, projectID any, cfg *config.Con
 		path := filepath.Join(cfg.ExportOptions.ExportDir, "wiki", "attachments", page, filename)
 		file, err := os.Open(path)
 		if err != nil {
-			return "", fmt.Errorf("open wiki attachment %q for %q: %w", attachment.Filename, page, err)
+			return fmt.Errorf("open wiki attachment %q for %q: %w", attachment.Filename, page, err)
 		}
 		uploaded, err := client.UploadWikiAttachment(projectID, file, filename, nil)
 		closeErr := file.Close()
 		if err != nil {
-			return "", fmt.Errorf("upload wiki attachment %q for %q: %w", attachment.Filename, page, err)
+			return fmt.Errorf("upload wiki attachment %q for %q: %w", attachment.Filename, page, err)
 		}
 		if closeErr != nil {
-			return "", fmt.Errorf("close wiki attachment %q for %q: %w", attachment.Filename, page, closeErr)
+			return fmt.Errorf("close wiki attachment %q for %q: %w", attachment.Filename, page, closeErr)
 		}
 
 		record := wikiAttachmentRecord{
@@ -257,22 +261,34 @@ func uploadWikiAttachments(client *gitlab.Client, projectID any, cfg *config.Con
 		mapping.Attachments = append(mapping.Attachments, record)
 		index[key] = record
 		if err := saveWikiAttachmentMapping(mappingPath, mapping); err != nil {
-			return "", err
+			return err
 		}
 	}
 
-	return wikiAttachmentSection(page, attachments, index), nil
+	return nil
 }
 
 func wikiAttachmentKey(page, filename string) string {
 	return page + "|" + filename
 }
 
-func wikiAttachmentSection(page string, attachments []trac.Attachment, index map[string]wikiAttachmentRecord) string {
+// resolveWikiAttachmentRefs points [[Image(file)]] and attachment:"file" in a
+// page at the page's uploaded attachments, like an issue description. What it
+// cannot resolve is kept and returned.
+func resolveWikiAttachmentRefs(text, page string, index map[string]wikiAttachmentRecord) (string, []string) {
+	return resolveAttachmentRefs(text, func(name string) (string, bool) {
+		record, ok := index[wikiAttachmentKey(page, name)]
+		return record.URL, ok && record.URL != ""
+	})
+}
+
+// wikiAttachmentSection lists the page's uploaded attachments that text does
+// not show or link already.
+func wikiAttachmentSection(page string, attachments []trac.Attachment, index map[string]wikiAttachmentRecord, text string) string {
 	var lines []string
 	for _, attachment := range attachments {
 		record, ok := index[wikiAttachmentKey(page, attachment.Filename)]
-		if !ok {
+		if !ok || (record.URL != "" && strings.Contains(text, record.URL)) {
 			continue
 		}
 		link := record.Markdown
