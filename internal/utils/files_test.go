@@ -110,13 +110,11 @@ func TestReadFilesFromDir(t *testing.T) {
 		}
 	})
 
-	t.Run("File limit enforced", func(t *testing.T) {
-		// Create more than 1000 json files
-		const testFilesAboveLimit = 1100
-		// Create more than 1000 json files
-		for i := range testFilesAboveLimit {
-			fname := filepath.Join(dir, "file"+fmt.Sprint(i)+"_limit.json")
-			if err = os.WriteFile(fname, []byte(`{"num":`+fmt.Sprint(i)+`}`), 0644); err != nil {
+	t.Run("Reads every file of a large export", func(t *testing.T) {
+		const extra = 1100
+		for i := range extra {
+			fname := filepath.Join(dir, fmt.Sprintf("file%d_many.json", i))
+			if err := os.WriteFile(fname, fmt.Appendf(nil, `{"num":%d}`, i), 0644); err != nil {
 				t.Fatalf("failed to create test file %s: %v", fname, err)
 			}
 		}
@@ -124,8 +122,8 @@ func TestReadFilesFromDir(t *testing.T) {
 		if err != nil {
 			t.Fatalf("unexpected error: %v", err)
 		}
-		if len(files) > 1000 {
-			t.Errorf("expected at most 1000 files, got %d", len(files))
+		if len(files) != extra+1 { // plus file1.json
+			t.Errorf("read %d files, want %d", len(files), extra+1)
 		}
 	})
 }

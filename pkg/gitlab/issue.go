@@ -1,6 +1,8 @@
 package gitlab
 
 import (
+	"time"
+
 	gitlab_client "gitlab.com/gitlab-org/api/client-go"
 )
 
@@ -40,11 +42,45 @@ func (c *Client) UpdateIssue(projectID any, issueID int64, opts *gitlab_client.U
 	return issue, nil
 }
 
-// ListProjectIssues retrieves a list of issues for the specified project.
+// ListProjectIssues retrieves all issues for the specified project.
 func (c *Client) ListProjectIssues(projectID any) ([]*Issue, error) {
-	issues, _, err := c.git.Issues.ListProjectIssues(projectID, &gitlab_client.ListProjectIssuesOptions{})
-	if err != nil {
-		return nil, err
+	var all []*Issue
+	opts := &gitlab_client.ListProjectIssuesOptions{ListOptions: gitlab_client.ListOptions{PerPage: 100}}
+	var page []gitlab_client.RequestOptionFunc
+	for {
+		issues, resp, err := c.git.Issues.ListProjectIssues(projectID, opts, page...)
+		if err != nil {
+			return nil, err
+		}
+		all = append(all, issues...)
+		next, ok := gitlab_client.WithNext(resp)
+		if !ok {
+			return all, nil
+		}
+		page = []gitlab_client.RequestOptionFunc{next}
 	}
-	return issues, nil
+}
+
+// IssueStateChangedAfter reports whether the issue was closed or reopened in
+// GitLab later than at.
+func (c *Client) IssueStateChangedAfter(projectID any, issueID int64, at time.Time) (bool, error) {
+	opts := &gitlab_client.ListStateEventsOptions{ListOptions: gitlab_client.ListOptions{PerPage: 100}}
+	var page []gitlab_client.RequestOptionFunc
+	for {
+		events, resp, err := c.git.ResourceStateEvents.ListIssueStateEvents(projectID, issueID, opts, page...)
+		if err != nil {
+			return false, err
+		}
+		for _, event := range events {
+			// GitLab stores event times with less precision than it is given.
+			if event.CreatedAt != nil && event.CreatedAt.After(at.Add(2*time.Second)) {
+				return true, nil
+			}
+		}
+		next, ok := gitlab_client.WithNext(resp)
+		if !ok {
+			return false, nil
+		}
+		page = []gitlab_client.RequestOptionFunc{next}
+	}
 }

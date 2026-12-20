@@ -9,17 +9,23 @@ import (
 // ISOTime is a type alias for time.Time that represents a time in ISO 8601 format.
 type ISOTime time.Time
 
-// ListMilestonesOptions defines the options for listing milestones in a project. Here it is aliased to the GitLab client type for easier usage.
-type ListMilestonesOptions = gitlab.ListMilestonesOptions
-
-// ListMilestones retrieves a list of milestones for a given project.
-func (c *Client) ListMilestones(projectID any, opts *ListMilestonesOptions) ([]*Milestone, error) {
-	milestones, _, err := c.git.Milestones.ListMilestones(projectID, opts)
-	if err != nil {
-		return nil, err
+// ListMilestones retrieves all milestones of a project, open and closed.
+func (c *Client) ListMilestones(projectID any) ([]*Milestone, error) {
+	var all []*Milestone
+	opts := &gitlab.ListMilestonesOptions{ListOptions: gitlab.ListOptions{PerPage: 100}}
+	var page []gitlab.RequestOptionFunc
+	for {
+		milestones, resp, err := c.git.Milestones.ListMilestones(projectID, opts, page...)
+		if err != nil {
+			return nil, err
+		}
+		all = append(all, milestones...)
+		next, ok := gitlab.WithNext(resp)
+		if !ok {
+			return all, nil
+		}
+		page = []gitlab.RequestOptionFunc{next}
 	}
-
-	return milestones, nil
 }
 
 // Milestone represents a GitLab milestone, here it is aliased to the GitLab client type for easier usage.
@@ -66,28 +72,4 @@ func (c *Client) UpdateMilestone(projectID any, milestoneID int64, opts *UpdateM
 		return nil, err
 	}
 	return milestone, nil
-}
-
-// GetMilestoneByName retrieves a milestone by its name from the specified project.
-func (c *Client) GetMilestoneByName(projectID any, name string) (*Milestone, error) {
-	opts := &ListMilestonesOptions{
-		Search: &name,
-	}
-
-	milestones, _, err := c.git.Milestones.ListMilestones(projectID, opts)
-	if err != nil {
-		return nil, err
-	}
-
-	if len(milestones) == 0 {
-		return nil, nil
-	}
-
-	for _, milestone := range milestones {
-		if milestone.Title == name {
-			return milestone, nil
-		}
-	}
-
-	return nil, nil
 }

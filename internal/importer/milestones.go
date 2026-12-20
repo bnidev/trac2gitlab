@@ -25,7 +25,7 @@ func ImportMilestones(client *gitlab.Client, config *config.Config) (Result, err
 
 	slog.Info("Starting milestone import...", "project", project.Name, "projectID", project.ID)
 
-	existingMilestones, err := client.ListMilestones(project.ID, nil)
+	existingMilestones, err := client.ListMilestones(project.ID)
 	if err != nil {
 		return result, fmt.Errorf("failed to list existing milestones: %w", err)
 	}

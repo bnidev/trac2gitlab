@@ -17,6 +17,8 @@ from the process environment. Existing environment variables win over `.env`.
 | `TRAC_URL` | Trac base URL, e.g. `https://trac.example.com/my-project` |
 | `TRAC_USER` | Trac XML-RPC username |
 | `TRAC_PASSWORD` | Trac XML-RPC password |
+| `TRAC_HTACCESS_USER` / `TRAC_HTACCESS_PASSWORD` | Optional htaccess gate in front of Trac; when set, this pair goes on the wire instead of `TRAC_USER`/`TRAC_PASSWORD` |
+| `GITLAB_HTACCESS_USER` / `GITLAB_HTACCESS_PASSWORD` | Optional htaccess gate in front of GitLab; composes with token auth |
 
 Never put tokens or passwords in `migration.yaml`.
 
@@ -111,7 +113,9 @@ users:
 ```
 
 Any of `trac_username`, `trac_display_name`, `trac_email`, or `hg_author` can
-match an author string. Unresolved authors become an explicit footer and are
+match an author string. `confidence` is free text: `manual` for an entry typed by
+a person, `email` for one that `discover --match-gitlab` filled in from an exact
+email match. Several entries may name the same GitLab user. Unresolved authors become an explicit footer and are
 skipped by the author patch pass.
 
 Validate the mapping with:

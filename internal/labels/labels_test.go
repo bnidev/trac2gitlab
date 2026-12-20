@@ -27,6 +27,13 @@ func TestSlug(t *testing.T) {
 	}
 }
 
+func TestUmlautsStay(t *testing.T) {
+	opts := Options{Enabled: true, Fields: []string{"component"}}
+	if got := opts.Names(map[string]string{"component": "Öffentlich / intern"}); len(got) != 1 || got[0] != "trac:component:öffentlich-intern" {
+		t.Fatalf("Names = %#v", got)
+	}
+}
+
 func TestDisabled(t *testing.T) {
 	opts := Options{Enabled: false}
 	if got := opts.Names(map[string]string{"type": "defect"}); got != nil {

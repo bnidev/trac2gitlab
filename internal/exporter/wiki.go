@@ -41,7 +41,7 @@ func ExportWiki(client *trac.Client, config *config.Config) error {
 	sem := make(chan struct{}, concurrency)
 	var wg sync.WaitGroup
 	var mu sync.Mutex
-	var firstErr error
+	var failed failures
 	skipped := 0
 
 	for pageIndex, pageName := range pages {
@@ -59,22 +59,14 @@ func ExportWiki(client *trac.Client, config *config.Config) error {
 				return
 			}
 			if err != nil {
-				mu.Lock()
-				if firstErr == nil {
-					firstErr = err
-				}
-				mu.Unlock()
+				failed.add("wiki page %q: %v", pName, err)
 			}
 		}(pageIndex, pageName)
 	}
 
 	wg.Wait()
-	if firstErr != nil {
-		return firstErr
-	}
-
-	slog.Info("Wiki export completed", "count", len(pages)-skipped, "excluded", skipped)
-	return nil
+	slog.Info("Wiki export finished", "count", len(pages)-skipped, "excluded", skipped)
+	return failed.err()
 }
 
 func exportWikiPage(client *trac.Client, wikiDir, pageName string, pageIndex, totalPages int, config *config.Config) error {
@@ -90,10 +82,11 @@ func exportWikiPage(client *trac.Client, wikiDir, pageName string, pageIndex, to
 
 	slog.Debug("Exporting wiki page", "current", pageIndex+1, "total", totalPages, "page", pageName)
 
+	var errs []error
 	for version := int64(1); version <= wikiMeta.Version; version++ {
 		content, err := client.GetWikiPageVersion(pageName, version)
 		if err != nil {
-			slog.Warn("Failed to get wiki page version", "page", pageName, "version", version, "error", err)
+			errs = append(errs, fmt.Errorf("version %d: %w", version, err))
 			continue
 		}
 
@@ -128,7 +121,7 @@ func exportWikiPage(client *trac.Client, wikiDir, pageName string, pageIndex, to
 		// Write metadata to file
 		meta, err := client.GetWikiPageInfoVersion(pageName, version)
 		if err != nil {
-			slog.Warn("Failed to get wiki page metadata", "page", pageName, "version", version, "error", err)
+			errs = append(errs, fmt.Errorf("metadata of version %d: %w", version, err))
 			continue
 		}
 
@@ -156,19 +149,19 @@ func exportWikiPage(client *trac.Client, wikiDir, pageName string, pageIndex, to
 
 		attachmentsDir := filepath.Join(wikiDir, "attachments", pageName)
 		if err := os.MkdirAll(attachmentsDir, 0755); err != nil {
-			slog.Warn("Failed to create attachments directory", "page", pageName, "error", err)
+			errs = append(errs, fmt.Errorf("create attachments directory: %w", err))
 		} else {
 			for _, att := range wikiMeta.Attachments {
 				content, err := trac.GetAttachment(client, trac.ResourceWiki, pageName, att.Filename)
 				if err != nil {
-					slog.Warn("Failed to download attachment", "page", pageName, "filename", att.Filename, "error", err)
+					errs = append(errs, fmt.Errorf("attachment %q: %w", att.Filename, err))
 					continue
 				}
 				safeFilename := filepath.Base(att.Filename)
 				attPath := filepath.Join(attachmentsDir, safeFilename)
 
 				if err := os.WriteFile(attPath, content, 0644); err != nil {
-					slog.Warn("Failed to write attachment", "page", pageName, "filename", att.Filename, "error", err)
+					errs = append(errs, fmt.Errorf("write attachment %q: %w", att.Filename, err))
 					continue
 				}
 
@@ -177,5 +170,5 @@ func exportWikiPage(client *trac.Client, wikiDir, pageName string, pageIndex, to
 		}
 	}
 
-	return nil
+	return errors.Join(errs...)
 }

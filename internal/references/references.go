@@ -4,10 +4,13 @@ package references
 import (
 	"encoding/json"
 	"fmt"
+	"net/url"
 	"os"
 	"regexp"
 	"strconv"
 	"strings"
+
+	"github.com/bnidev/trac2gitlab/internal/utils"
 )
 
 type Options struct {
@@ -67,7 +70,7 @@ func Load(opts Options) (*Refs, error) {
 	for _, page := range opts.WikiPages {
 		key := normalizePage(page)
 		if _, ok := r.wiki[key]; !ok {
-			r.wiki[key] = Slug(page)
+			r.wiki[key] = escapeSlug(Slug(page))
 		}
 	}
 	return r, nil
@@ -134,14 +137,7 @@ func (r *Refs) Rewrite(text string) string {
 	if r == nil || !r.enabled || text == "" {
 		return text
 	}
-	// Leave fenced code blocks untouched.
-	parts := strings.Split(text, "```")
-	for i := range parts {
-		if i%2 == 0 {
-			parts[i] = r.rewriteText(parts[i])
-		}
-	}
-	return strings.Join(parts, "```")
+	return utils.OutsideCode(text, r.rewriteText)
 }
 
 var (
@@ -265,24 +261,19 @@ func normalizePage(page string) string {
 	return strings.ToLower(strings.TrimSpace(page))
 }
 
-// Slug approximates GitLab's wiki slug for a page title.
+// Slug is the slug GitLab gives a wiki page with this title: runs of spaces
+// become one dash, everything else stays, umlauts and upper case included.
 func Slug(name string) string {
-	value := strings.ToLower(strings.TrimSpace(name))
-	value = strings.NewReplacer(" ", "-", "_", "-").Replace(value)
-	var b strings.Builder
-	lastDash := false
-	for _, r := range value {
-		if (r >= 'a' && r <= 'z') || (r >= '0' && r <= '9') || r == '.' || r == '/' {
-			b.WriteRune(r)
-			lastDash = false
-			continue
-		}
-		if r == '-' && !lastDash {
-			b.WriteRune(r)
-			lastDash = true
-		}
+	return strings.Join(strings.Fields(name), "-")
+}
+
+// escapeSlug makes a slug safe inside a link, keeping the folder slashes.
+func escapeSlug(slug string) string {
+	parts := strings.Split(slug, "/")
+	for i, part := range parts {
+		parts[i] = url.PathEscape(part)
 	}
-	return strings.Trim(b.String(), "-")
+	return strings.Join(parts, "/")
 }
 
 func marker(iid int64) string {

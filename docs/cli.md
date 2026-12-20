@@ -24,7 +24,8 @@ Read-only readiness check. Writes `reports/preflight.md` with
 `STATUS: READY | READY WITH WARNINGS | NOT READY | BLOCKED`.
 
 Checks Trac XML-RPC, GitLab project/role, historical-timestamp capability,
-target issue count, and unresolved identities. Exits non-zero on `BLOCKED` or
+target issue count, content in the target that would be overwritten, an
+incomplete export, and unresolved identities. Exits non-zero on `BLOCKED` or
 `NOT READY`.
 
 ## `export`
@@ -34,7 +35,9 @@ trac2gitlab export --project-dir projects/my-project
 ```
 
 Reads Trac over XML-RPC and writes tickets, comments, wiki pages, and
-attachments under the configured export directory (default `data/`).
+attachments under the configured export directory (default `data/`). Exits
+non-zero and names what is missing when anything could not be exported; run it
+again to complete the export.
 
 ## `discover`
 
@@ -44,8 +47,23 @@ trac2gitlab discover --project-dir projects/my-project --write-users mappings/us
 ```
 
 Summarises the export: ticket/comment/wiki/attachment counts and every author.
-`--write-users` writes a `users.yaml` skeleton with all authors unresolved; it
-refuses to overwrite an existing file.
+Wiki pages excluded by `wiki_exclude` or `wiki_exclude_authors` are skipped, so
+their authors are not listed. `--write-users` writes a `users.yaml` skeleton with
+all authors unresolved. If the file exists, it only adds the authors that are
+missing, for example after a new export; existing entries stay as they are.
+
+```bash
+trac2gitlab discover --project-dir projects/my-project --match-gitlab \
+  --write-users mappings/users.yaml
+```
+
+`--match-gitlab` is optional and needs `GITLAB_TOKEN` of an instance
+administrator, because GitLab hides other users' email addresses from everyone
+else. For each author whose Trac string contains an email, it looks for a GitLab
+account with exactly that email. A hit is written as a filled-in entry with
+`confidence: email`; every other author stays unresolved. If GitLab cannot be
+reached or the token cannot see emails, the command fails and writes nothing.
+Review the `confidence: email` entries before you migrate.
 
 ## `status`
 
@@ -83,6 +101,11 @@ trac2gitlab patch --project-dir projects/my-project --apply
 Emits a copy-paste shell block that sets `issues.author_id` and
 `notes.author_id` via `gitlab-rails runner`. Dry-run by default; `--apply`
 emits the applying version.
+
+Authors without a GitLab user are skipped. `patch` lists them as a warning on
+stderr and still exits 0, because it only prints the script and you run it on
+the GitLab host. Those items keep their "Originally by ..." footer. It exits
+non-zero only on a real failure, such as an unreachable GitLab.
 
 | Flag | Meaning |
 |---|---|

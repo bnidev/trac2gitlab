@@ -27,7 +27,8 @@ instructions live here and in `skills/`.
    `--force`/`--ignore-permissions` bypass.
 7. **Never guess identities.** Unmapped authors stay unresolved and get an
    explicit `Originally by ...` footer. Do not attribute their content to the
-   migration account.
+   migration account. The one automatic mapping is an exact email match from
+   `discover --match-gitlab`, flagged `confidence: email` and shown to the user.
 8. **Never silently drop content.** Unsupported macros, missing attachments, and
    unconvertible formatting become warnings in reports.
 9. **Resumability is mandatory.** Every mutating phase records progress in
@@ -59,6 +60,9 @@ All commands take `--project-dir projects/<name>`.
 3. `trac2gitlab export --project-dir ...` — read-only against Trac; fills `data/`.
 4. `trac2gitlab discover --project-dir ... --write-users mappings/users.yaml` —
    propose identities; the user reviews and fills the GitLab usernames.
+   `--match-gitlab` (administrator token) also fills authors whose email exactly
+   matches a GitLab account, as `confidence: email`. List those entries in your
+   summary for the user to review.
 5. `trac2gitlab preflight --project-dir ...` — must be `READY` or
    `READY WITH WARNINGS` accepted by the user. `BLOCKED`/`NOT READY` stops here.
    Preflight requires `mappings/users.yaml` to exist, so it runs after export and
@@ -89,6 +93,7 @@ projects/<name>/
 │   └── wiki-pages.json
 ├── data/                 # export output + per-object maps
 ├── state/migration.yaml  # phase status/counters/errors
+├── state/export.yaml     # whether the last export was complete
 ├── reports/              # preflight.md, validation.md
 └── work/                 # scratch
 ```

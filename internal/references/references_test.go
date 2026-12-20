@@ -69,8 +69,28 @@ func TestWikiRewrite(t *testing.T) {
 }
 
 func TestSlug(t *testing.T) {
-	if got := Slug("My Page / Sub_page"); got != "my-page-/-sub-page" {
-		t.Fatalf("Slug = %q", got)
+	// Slugs as GitLab 19.5 returned them for these titles.
+	for in, want := range map[string]string{
+		"Größe und Maß": "Größe-und-Maß", "a_b/Sub Page": "a_b/Sub-Page", "Foo  Bar": "Foo-Bar", "C++ (neu)": "C++-(neu)",
+	} {
+		if got := Slug(in); got != want {
+			t.Errorf("Slug(%q) = %q, want %q", in, got, want)
+		}
+	}
+}
+
+func TestWikiLinkToUmlautPage(t *testing.T) {
+	r, err := Load(Options{Enabled: true, WikiPages: []string{"Übersicht", "C++ (neu)"}, BaseURL: "https://gl", ProjectPath: "g/p"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	for in, want := range map[string]string{
+		"[wiki:Übersicht Start]": "[Start](https://gl/g/p/-/wikis/%C3%9Cbersicht)",
+		"[wiki:C++ (neu)]":       "[C++ (neu)](https://gl/g/p/-/wikis/C++-%28neu%29)",
+	} {
+		if got := r.Rewrite(in); got != want {
+			t.Errorf("Rewrite(%q) = %q, want %q", in, got, want)
+		}
 	}
 }
 

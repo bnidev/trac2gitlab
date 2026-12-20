@@ -28,33 +28,34 @@ func ExportMilestones(client *trac.Client, config *config.Config) error {
 
 	slog.Debug("Milestones found", "count", len(milestoneNames))
 
+	var failed failures
 	for _, name := range milestoneNames {
 		milestone, err := client.GetMilestoneByName(name)
 		if err != nil {
-			slog.Warn("Failed to fetch milestone", "name", name, "error", err)
+			failed.add("milestone %q: %v", name, err)
 			continue
 		}
 
 		filename := filepath.Join(milestonesDir, fmt.Sprintf("milestone-%s.json", milestoneFileName(name)))
 		file, err := os.Create(filename)
 		if err != nil {
-			slog.Warn("Failed to create milestone file", "name", name, "error", err)
+			failed.add("milestone %q: %v", name, err)
 			continue
 		}
 
 		encoder := json.NewEncoder(file)
 		encoder.SetIndent("", "  ")
 		if err := encoder.Encode(milestone); err != nil {
-			slog.Warn("Failed to encode milestone", "name", name, "error", err)
+			failed.add("milestone %q: %v", name, err)
 		}
 
 		if cerr := file.Close(); cerr != nil {
-			slog.Warn("File closed with error", "name", name, "error", cerr)
+			failed.add("milestone %q: %v", name, cerr)
 		}
 	}
 
-	slog.Info("Milestone export completed", "count", len(milestoneNames))
-	return nil
+	slog.Info("Milestone export finished", "count", len(milestoneNames))
+	return failed.err()
 }
 
 // milestoneFileName keeps a milestone title inside the milestones directory.

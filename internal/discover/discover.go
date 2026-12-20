@@ -3,6 +3,7 @@ package discover
 
 import (
 	"encoding/json"
+	"errors"
 	"fmt"
 	"os"
 	"path/filepath"
@@ -10,6 +11,7 @@ import (
 	"strings"
 
 	"github.com/bnidev/trac2gitlab/internal/config"
+	"github.com/bnidev/trac2gitlab/internal/identity"
 	"github.com/bnidev/trac2gitlab/internal/importer"
 	"github.com/bnidev/trac2gitlab/internal/utils"
 	"gopkg.in/yaml.v3"
@@ -22,14 +24,24 @@ type Author struct {
 	Comments    int    `json:"comments"`
 	Wiki        int    `json:"wiki"`
 	Attachments int    `json:"attachments"`
+	// GitLab is a proposed username and Matched says how it was found
+	// ("email"). Both are empty unless MatchEmails found the author.
+	GitLab  string `json:"gitlab,omitempty"`
+	Matched string `json:"matched,omitempty"`
 }
 
 type Result struct {
-	Tickets     int      `json:"tickets"`
-	Comments    int      `json:"comments"`
-	WikiPages   int      `json:"wiki_pages"`
-	Attachments int      `json:"attachments"`
-	Authors     []Author `json:"authors"`
+	Tickets   int `json:"tickets"`
+	Comments  int `json:"comments"`
+	WikiPages int `json:"wiki_pages"`
+	// WikiExcluded counts exported pages skipped by wiki_exclude and
+	// wiki_exclude_authors. They are not migrated, so their authors are not
+	// discovered.
+	WikiExcluded int `json:"wiki_excluded"`
+	// EmailMatched counts authors MatchEmails resolved to a GitLab user.
+	EmailMatched int      `json:"email_matched"`
+	Attachments  int      `json:"attachments"`
+	Authors      []Author `json:"authors"`
 }
 
 func Run(cfg *config.Config) (*Result, error) {
@@ -81,8 +93,14 @@ func Run(cfg *config.Config) (*Result, error) {
 	if err != nil {
 		return nil, fmt.Errorf("read wiki export: %w", err)
 	}
-	result.WikiPages = len(pages)
-	for _, page := range pages {
+	for name, page := range pages {
+		// Same predicate as import and validate: an author whose only pages
+		// are excluded has nothing to attribute and need not be mapped.
+		if cfg.ExportOptions.WikiExcluded(name, page.Meta.Author) {
+			result.WikiExcluded++
+			continue
+		}
+		result.WikiPages++
 		add(page.Meta.Author, func(a *Author) { a.Wiki++ })
 		result.Attachments += len(page.Meta.Attachments)
 		for _, attachment := range page.Meta.Attachments {
@@ -102,7 +120,8 @@ func Run(cfg *config.Config) (*Result, error) {
 type userEntry struct {
 	TracUsername string `yaml:"trac_username,omitempty"`
 	TracEmail    string `yaml:"trac_email,omitempty"`
-	Action       string `yaml:"action"`
+	GitLab       string `yaml:"gitlab,omitempty"`
+	Action       string `yaml:"action,omitempty"`
 	Confidence   string `yaml:"confidence"`
 }
 
@@ -110,36 +129,117 @@ type usersFile struct {
 	Users map[string]userEntry `yaml:"users"`
 }
 
-// WriteUsers writes a users.yaml skeleton with every author unresolved.
-func WriteUsers(path string, result *Result) error {
-	if _, err := os.Stat(path); err == nil {
-		return fmt.Errorf("%s already exists; edit it instead of regenerating", path)
-	}
-	users := make(map[string]userEntry, len(result.Authors))
-	for _, author := range result.Authors {
-		key := slug(author.Name)
-		for i := 2; ; i++ {
-			if _, ok := users[key]; !ok {
-				break
-			}
-			key = fmt.Sprintf("%s-%d", slug(author.Name), i)
+// WriteUsers writes users.yaml, or adds the authors it does not list yet to an
+// existing one; entries already there are never changed. It returns the authors
+// it added. Each is unresolved unless MatchEmails resolved it.
+func WriteUsers(path string, result *Result) ([]Author, error) {
+	var doc yaml.Node
+	keys := map[string]bool{}
+	authors := result.Authors
+	raw, err := os.ReadFile(path)
+	switch {
+	case err == nil:
+		mapping, err := identity.Parse(raw)
+		if err != nil {
+			return nil, err
 		}
+		if err := yaml.Unmarshal(raw, &doc); err != nil {
+			return nil, err
+		}
+		for _, u := range mapping.Users() {
+			keys[u.Key] = true
+		}
+		authors = Unlisted(result, mapping)
+		if len(authors) == 0 {
+			return nil, nil
+		}
+	case os.IsNotExist(err):
+		if err := doc.Encode(usersFile{Users: map[string]userEntry{}}); err != nil {
+			return nil, err
+		}
+	default:
+		return nil, err
+	}
+	users := usersNode(&doc)
+	if users == nil {
+		return nil, fmt.Errorf("%s has no users mapping", path)
+	}
+
+	var added []Author
+	seen := map[string]bool{}
+	for _, author := range authors {
+		// users.yaml ignores upper and lower case, so one entry covers both.
+		if name := strings.ToLower(author.Name); seen[name] {
+			continue
+		} else {
+			seen[name] = true
+		}
+		base := slug(author.Name)
+		key := base
+		for i := 2; keys[key]; i++ {
+			key = fmt.Sprintf("%s-%d", base, i)
+		}
+		keys[key] = true
 		entry := userEntry{Action: "unresolved", Confidence: "manual"}
+		if author.GitLab != "" {
+			entry = userEntry{GitLab: author.GitLab, Confidence: author.Matched}
+		}
 		if strings.Contains(author.Name, "@") {
 			entry.TracEmail = author.Name
 		} else {
 			entry.TracUsername = author.Name
 		}
-		users[key] = entry
+		var name, value yaml.Node
+		if err := errors.Join(name.Encode(key), value.Encode(entry)); err != nil {
+			return nil, err
+		}
+		users.Content = append(users.Content, &name, &value)
+		added = append(added, author)
 	}
-	data, err := yaml.Marshal(usersFile{Users: users})
+	users.Style = 0 // an empty or one-line mapping would stay on one line
+
+	data, err := yaml.Marshal(&doc)
 	if err != nil {
-		return err
+		return nil, err
+	}
+	if len(added) > 0 {
+		if _, err := identity.Parse(data); err != nil {
+			return nil, fmt.Errorf("refusing to write an invalid mapping: %w", err)
+		}
 	}
 	if err := os.MkdirAll(filepath.Dir(path), 0755); err != nil {
-		return err
+		return nil, err
 	}
-	return os.WriteFile(path, data, 0600)
+	tmp := path + ".tmp"
+	if err := os.WriteFile(tmp, data, 0600); err != nil {
+		return nil, err
+	}
+	return added, os.Rename(tmp, path)
+}
+
+// Unlisted returns the authors that no entry of the mapping covers.
+func Unlisted(result *Result, mapping *identity.Mapping) []Author {
+	var out []Author
+	for _, author := range result.Authors {
+		if _, ok := mapping.Resolve(author.Name); !ok {
+			out = append(out, author)
+		}
+	}
+	return out
+}
+
+// usersNode finds the mapping under the top-level "users" key.
+func usersNode(doc *yaml.Node) *yaml.Node {
+	root := doc
+	if root.Kind == yaml.DocumentNode && len(root.Content) > 0 {
+		root = root.Content[0]
+	}
+	for i := 0; i < len(root.Content)-1; i += 2 {
+		if root.Content[i].Value == "users" && root.Content[i+1].Kind == yaml.MappingNode {
+			return root.Content[i+1]
+		}
+	}
+	return nil
 }
 
 func slug(name string) string {

@@ -22,6 +22,7 @@ projects/<name>/
 │   ├── trac-attachments.json
 │   └── trac-wiki-attachments.json
 ├── state/migration.yaml
+├── state/export.yaml        # whether the last export was complete
 ├── reports/validation.md
 └── work/
 ```

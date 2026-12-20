@@ -1,0 +1,63 @@
+package state
+
+import (
+	"fmt"
+	"os"
+	"path/filepath"
+	"time"
+
+	"gopkg.in/yaml.v3"
+)
+
+// Export records how the last Trac export ended, so an incomplete one is still
+// known after a restart. A leftover "running" means it was interrupted.
+type Export struct {
+	Status     string     `yaml:"status"`
+	StartedAt  time.Time  `yaml:"started_at"`
+	FinishedAt *time.Time `yaml:"finished_at,omitempty"`
+	Error      string     `yaml:"error,omitempty"`
+}
+
+func exportPath(projectDir string) string {
+	return filepath.Join(projectDir, "state", "export.yaml")
+}
+
+// SaveExport writes state/export.yaml.
+func SaveExport(projectDir string, e Export) error {
+	data, err := yaml.Marshal(e)
+	if err != nil {
+		return fmt.Errorf("encode export state: %w", err)
+	}
+	path := exportPath(projectDir)
+	if err := os.MkdirAll(filepath.Dir(path), 0755); err != nil {
+		return fmt.Errorf("create state directory: %w", err)
+	}
+	if err := os.WriteFile(path+".tmp", data, 0644); err != nil {
+		return fmt.Errorf("write export state: %w", err)
+	}
+	return os.Rename(path+".tmp", path)
+}
+
+// ExportProblem says why the last export is incomplete, or "" when it finished
+// or was made before exports were recorded.
+func ExportProblem(projectDir string) string {
+	data, err := os.ReadFile(exportPath(projectDir))
+	if os.IsNotExist(err) {
+		return ""
+	}
+	if err != nil {
+		return "state/export.yaml cannot be read: " + err.Error()
+	}
+	var e Export
+	if err := yaml.Unmarshal(data, &e); err != nil {
+		return "state/export.yaml does not parse: " + err.Error()
+	}
+	switch e.Status {
+	case StatusCompleted:
+		return ""
+	case StatusFailed:
+		return e.Error
+	default:
+		return "the export was interrupted"
+	}
+}

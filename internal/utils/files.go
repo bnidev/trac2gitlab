@@ -27,11 +27,7 @@ func ReadFilesFromDir(dirPath string, fileType string, warnWriter io.Writer) ([]
 	}
 
 	var results [][]byte
-	const maxFiles = 1000
-	for i, entry := range entries {
-		if i >= maxFiles {
-			break
-		}
+	for _, entry := range entries {
 		if entry.IsDir() {
 			continue
 		}

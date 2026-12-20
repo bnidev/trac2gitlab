@@ -47,14 +47,23 @@ type General struct {
 	LogLevel string `yaml:"log_level"`
 }
 
-// TracConfig holds the configuration for the Trac instance
+// TracConfig holds the configuration for the Trac instance.
+// Two credential layers exist: an optional HTTP site gate (htaccess,
+// HTACCESS_USER/HTACCESS_PASSWORD) applied at the transport level, and the
+// Trac account itself (TRAC_USER/TRAC_PASSWORD). A single request carries
+// one Basic Auth header, so when both are set the site gate wins on the
+// wire; the Trac account still identifies the API user where the plugin
+// requires one.
 type TracConfig struct {
 	BaseURL string `yaml:"base_url"`
 	URL     string `yaml:"url"`
 	RPCPath string `yaml:"rpc_path"`
-	// Credentials come from TRAC_USER/TRAC_PASSWORD or .env, never from YAML.
+	// Credentials come from the environment or .env, never from YAML.
 	Username string `yaml:"-"`
 	Password string `yaml:"-"`
+	// Optional HTTP site gate (e.g. htaccess) in front of Trac.
+	HtaccessUser string `yaml:"-"`
+	HtaccessPass string `yaml:"-"`
 }
 
 // GitLabConfig holds the configuration for the GitLab instance
@@ -64,6 +73,11 @@ type GitLabConfig struct {
 	Token     string `yaml:"token"`
 	ProjectID int    `yaml:"project_id"`
 	Project   string `yaml:"project"`
+
+	// Optional HTTP site gate (e.g. htaccess) in front of GitLab.
+	// Env-only, never YAML. Composes with token auth (separate headers).
+	HtaccessUser string `yaml:"-"`
+	HtaccessPass string `yaml:"-"`
 
 	ProjectPath string `yaml:"-"`
 }
@@ -88,17 +102,38 @@ type ExportOptions struct {
 // WikiExcluded reports whether a wiki page should be skipped per these options.
 // Names may be globs (path.Match); authors match the latest revision's author.
 func (o ExportOptions) WikiExcluded(name, author string) bool {
+	return o.WikiExclusionReason(name, author) != ""
+}
+
+// WikiExclusionReason says which rule excludes a page ("name matches <glob>"
+// or "author <name>"), or "" when the page is kept. The name rule is checked
+// first. WikiExcluded is defined by it, so the two can never disagree.
+func (o ExportOptions) WikiExclusionReason(name, author string) string {
 	for _, pattern := range o.WikiExclude {
 		if ok, err := path.Match(pattern, name); err == nil && ok {
-			return true
+			return "name matches " + pattern
 		}
 	}
 	for _, exclude := range o.WikiExcludeAuthors {
-		if strings.EqualFold(strings.TrimSpace(exclude), strings.TrimSpace(author)) {
+		if sameAuthor(exclude, author) {
+			return "author " + strings.TrimSpace(exclude)
+		}
+	}
+	return ""
+}
+
+// WikiAuthorExcluded reports whether author is listed in wiki_exclude_authors.
+func (o ExportOptions) WikiAuthorExcluded(author string) bool {
+	for _, exclude := range o.WikiExcludeAuthors {
+		if sameAuthor(exclude, author) {
 			return true
 		}
 	}
 	return false
+}
+
+func sameAuthor(a, b string) bool {
+	return strings.EqualFold(strings.TrimSpace(a), strings.TrimSpace(b))
 }
 
 // ImportOptions holds the options for importing data into GitLab
@@ -123,7 +158,7 @@ func LoadConfig() (Config, error) {
 // <dir>/config.yaml. <dir>/.env is loaded first; existing environment
 // variables win. Relative export/users paths are resolved against <dir>.
 func LoadProject(projectDir string) (Config, error) {
-	loadDotEnv(filepath.Join(projectDir, ".env"))
+	getenv := envWithDotEnv(readDotEnv(filepath.Join(projectDir, ".env")))
 
 	path, err := findConfig(projectDir)
 	if err != nil {
@@ -144,7 +179,7 @@ func LoadProject(projectDir string) (Config, error) {
 		return Config{}, fmt.Errorf("failed to parse %s: %w", path, err)
 	}
 
-	applyEnv(&cfg)
+	applyEnv(&cfg, getenv)
 	normalize(&cfg, projectDir)
 	warnIncomplete(&cfg)
 
@@ -161,31 +196,35 @@ func findConfig(projectDir string) (string, error) {
 	return "", fmt.Errorf("no migration.yaml or config.yaml in %q", projectDir)
 }
 
-func applyEnv(cfg *Config) {
-	if v := os.Getenv("TRAC_URL"); v != "" {
+func applyEnv(cfg *Config, getenv func(string) string) {
+	if v := getenv("TRAC_URL"); v != "" {
 		cfg.Trac.BaseURL = v
 	}
 	if cfg.Trac.BaseURL == "" {
 		cfg.Trac.BaseURL = cfg.Trac.URL
 	}
 	cfg.Trac.BaseURL = strings.TrimRight(cfg.Trac.BaseURL, "/")
-	cfg.Trac.Username = os.Getenv("TRAC_USER")
-	cfg.Trac.Password = os.Getenv("TRAC_PASSWORD")
+	cfg.Trac.Username = getenv("TRAC_USER")
+	cfg.Trac.Password = getenv("TRAC_PASSWORD")
+	cfg.Trac.HtaccessUser = getenv("TRAC_HTACCESS_USER")
+	cfg.Trac.HtaccessPass = getenv("TRAC_HTACCESS_PASSWORD")
 
-	if v := firstEnv("GITLAB_URL", "GITLAB_HOST"); v != "" {
+	if v := firstEnv(getenv, "GITLAB_URL", "GITLAB_HOST"); v != "" {
 		cfg.GitLab.BaseURL = v
 	}
 	if cfg.GitLab.BaseURL != "" && !strings.Contains(cfg.GitLab.BaseURL, "://") {
 		cfg.GitLab.BaseURL = "https://" + cfg.GitLab.BaseURL
 	}
 	cfg.GitLab.BaseURL = strings.TrimRight(cfg.GitLab.BaseURL, "/")
-	if v := os.Getenv("GITLAB_TOKEN"); v != "" {
+	if v := getenv("GITLAB_TOKEN"); v != "" {
 		cfg.GitLab.Token = v
 	}
-	if v := os.Getenv("GITLAB_PROJECT"); v != "" {
+	cfg.GitLab.HtaccessUser = getenv("GITLAB_HTACCESS_USER")
+	cfg.GitLab.HtaccessPass = getenv("GITLAB_HTACCESS_PASSWORD")
+	if v := getenv("GITLAB_PROJECT"); v != "" {
 		cfg.GitLab.Project = v
 	}
-	if v := os.Getenv("GITLAB_PROJECT_ID"); v != "" {
+	if v := getenv("GITLAB_PROJECT_ID"); v != "" {
 		if id, err := strconv.Atoi(v); err == nil {
 			cfg.GitLab.ProjectID = id
 		}
@@ -253,19 +292,40 @@ func warnIncomplete(cfg *Config) {
 	}
 }
 
-func firstEnv(keys ...string) string {
+func firstEnv(getenv func(string) string, keys ...string) string {
 	for _, key := range keys {
-		if v := os.Getenv(key); v != "" {
+		if v := getenv(key); v != "" {
 			return v
 		}
 	}
 	return ""
 }
 
-func loadDotEnv(path string) {
+// QuoteEnv writes a value so that readDotEnv returns it unchanged. Only outer
+// quotes and spaces need protection, so one extra pair of quotes is enough.
+func QuoteEnv(value string) string {
+	if value != strings.TrimSpace(value) || strings.HasPrefix(value, "#") || (value != "" && strings.ContainsAny(value[:1]+value[len(value)-1:], `"'`)) {
+		return `"` + value + `"`
+	}
+	return value
+}
+
+// unquoteEnv removes one pair of matching outer quotes and nothing else.
+func unquoteEnv(value string) string {
+	if n := len(value); n >= 2 && value[0] == value[n-1] && (value[0] == '"' || value[0] == '\'') {
+		return value[1 : n-1]
+	}
+	return value
+}
+
+// readDotEnv parses a project's .env into a map. It never touches the process
+// environment: the wizard server loads many projects in one process, and
+// os.Setenv would leak one project's credentials into the next.
+func readDotEnv(path string) map[string]string {
+	env := map[string]string{}
 	data, err := os.ReadFile(path)
 	if err != nil {
-		return
+		return env
 	}
 	for _, line := range strings.Split(string(data), "\n") {
 		line = strings.TrimSpace(line)
@@ -276,14 +336,19 @@ func loadDotEnv(path string) {
 		if !ok {
 			continue
 		}
-		key = strings.TrimSpace(key)
-		value = strings.TrimSpace(value)
-		value = strings.Trim(value, `"'`)
-		if _, exists := os.LookupEnv(key); !exists {
-			if err := os.Setenv(key, value); err != nil {
-				slog.Warn("Failed to set environment variable from .env", "key", key, "error", err)
-			}
+		env[strings.TrimSpace(key)] = unquoteEnv(strings.TrimSpace(value))
+	}
+	return env
+}
+
+// envWithDotEnv looks a key up in the real environment first, then in the
+// project's .env, matching the old "existing variables win" rule.
+func envWithDotEnv(dotenv map[string]string) func(string) string {
+	return func(key string) string {
+		if v, ok := os.LookupEnv(key); ok {
+			return v
 		}
+		return dotenv[key]
 	}
 }
 

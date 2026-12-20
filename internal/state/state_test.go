@@ -10,7 +10,7 @@ func TestStateRoundTrip(t *testing.T) {
 	m := New(true)
 	m.StartPhase("issues")
 	m.FinishPhase("issues", 11, 10, 1, 0, []string{"issue #4 failed"})
-	m.Finish()
+	m.Finish(true)
 	if err := m.Save(path); err != nil {
 		t.Fatalf("save: %v", err)
 	}
@@ -19,7 +19,7 @@ func TestStateRoundTrip(t *testing.T) {
 	if err != nil {
 		t.Fatalf("load: %v", err)
 	}
-	if !loaded.DryRun || loaded.Status != StatusCompleted {
+	if !loaded.DryRun || loaded.Status != StatusFailed {
 		t.Fatalf("loaded = %+v", loaded)
 	}
 	phase := loaded.Phases["issues"]

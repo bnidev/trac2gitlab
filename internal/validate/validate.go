@@ -95,6 +95,7 @@ type noteRecord struct {
 	Author    string    `json:"author"`
 	AuthorID  int64     `json:"author_id,omitempty"`
 	CreatedAt time.Time `json:"created_at"`
+	Target    string    `json:"target"`
 }
 
 type noteMap struct {
@@ -107,6 +108,7 @@ type attachmentRecord struct {
 	Filename string `json:"filename"`
 	URL      string `json:"url"`
 	Markdown string `json:"markdown"`
+	Target   string `json:"target"`
 }
 
 type attachmentMap struct {
@@ -151,10 +153,12 @@ func Run(client *gitlab.Client, cfg *config.Config) (*Report, error) {
 		checkIssueTimestamps(report, issue, ticket)
 		checkIssueAuthor(report, users, resolver, issue, ticket)
 		checkIssueLabels(report, labelOpts, issue, ticket)
+		checkIssueMilestone(report, issue, ticket)
 	}
 
-	checkNotes(report, client, cfg, project.ID, tickets)
-	checkAttachments(report, client, cfg, project.ID, tickets, issues)
+	target := importer.TargetKey(project)
+	checkNotes(report, client, cfg, project.ID, target, tickets)
+	checkAttachments(report, client, cfg, project.ID, target, tickets, issues)
 	checkWiki(report, client, cfg, project.ID)
 
 	return report, nil
@@ -165,7 +169,12 @@ func checkIssueTimestamps(report *Report, issue *gitlab.Issue, ticket importer.I
 	if err == nil && !closeEnough(issue.CreatedAt, created) {
 		report.warn("issue #%d created_at drift: GitLab %v vs Trac %s", ticket.ID, formatTime(issue.CreatedAt), ticket.TimeCreated)
 	}
-	if strings.EqualFold(ticket.Attributes.Status, "closed") {
+	closed := strings.EqualFold(ticket.Attributes.Status, "closed")
+	if closed != (issue.State == "closed") {
+		report.warn("issue #%d is %s in GitLab, but the Trac ticket is %s", ticket.ID, issue.State, ticket.Attributes.Status)
+		return
+	}
+	if closed {
 		changed, err := time.Parse(time.RFC3339, ticket.TimeChanged)
 		if err == nil && !closeEnough(issue.ClosedAt, changed) {
 			report.warn("issue #%d closed_at drift: GitLab %v vs Trac %s", ticket.ID, formatTime(issue.ClosedAt), ticket.TimeChanged)
@@ -203,8 +212,16 @@ func checkIssueLabels(report *Report, opts labels.Options, issue *gitlab.Issue, 
 	}
 }
 
-func checkNotes(report *Report, client *gitlab.Client, cfg *config.Config, projectID any, tickets []importer.IssueRaw) {
-	noteMap, err := loadNoteMap(cfg)
+func checkIssueMilestone(report *Report, issue *gitlab.Issue, ticket importer.IssueRaw) {
+	want := strings.TrimSpace(ticket.Attributes.Milestone)
+	if want == "" || (issue.Milestone != nil && strings.TrimSpace(issue.Milestone.Title) == want) {
+		return
+	}
+	report.warn("issue #%d missing milestone %q", ticket.ID, want)
+}
+
+func checkNotes(report *Report, client *gitlab.Client, cfg *config.Config, projectID any, target string, tickets []importer.IssueRaw) {
+	noteMap, err := loadNoteMap(cfg, target)
 	if err != nil {
 		report.fail("read note mapping: %v", err)
 		return
@@ -241,11 +258,11 @@ func checkNotes(report *Report, client *gitlab.Client, cfg *config.Config, proje
 	}
 }
 
-func checkAttachments(report *Report, client *gitlab.Client, cfg *config.Config, projectID any, tickets []importer.IssueRaw, issues map[int64]*gitlab.Issue) {
+func checkAttachments(report *Report, client *gitlab.Client, cfg *config.Config, projectID any, target string, tickets []importer.IssueRaw, issues map[int64]*gitlab.Issue) {
 	for _, ticket := range tickets {
 		report.Attachments.Expected += len(ticket.Attachments)
 	}
-	attachmentMap, err := loadAttachmentMap(filepath.Join(cfg.ExportOptions.ExportDir, "trac-attachments.json"))
+	attachmentMap, err := loadAttachmentMap(filepath.Join(cfg.ExportOptions.ExportDir, "trac-attachments.json"), target)
 	if err != nil {
 		report.fail("read attachment mapping: %v", err)
 		return
@@ -265,7 +282,7 @@ func checkAttachments(report *Report, client *gitlab.Client, cfg *config.Config,
 		}
 	}
 
-	wikiMap, err := loadAttachmentMap(filepath.Join(cfg.ExportOptions.ExportDir, "trac-wiki-attachments.json"))
+	wikiMap, err := loadAttachmentMap(filepath.Join(cfg.ExportOptions.ExportDir, "trac-wiki-attachments.json"), target)
 	if err != nil {
 		report.fail("read wiki attachment mapping: %v", err)
 		return
@@ -319,7 +336,7 @@ func checkWiki(report *Report, client *gitlab.Client, cfg *config.Config, projec
 			continue
 		}
 		report.Wiki.Expected++
-		if bySlug[strings.ToLower(name)] {
+		if bySlug[importer.WikiSlugKey(name)] {
 			report.Wiki.Matched++
 		} else {
 			report.Wiki.Failed++
@@ -345,7 +362,7 @@ func loadTickets(cfg *config.Config) ([]importer.IssueRaw, error) {
 	return tickets, nil
 }
 
-func loadNoteMap(cfg *config.Config) (*noteMap, error) {
+func loadNoteMap(cfg *config.Config, target string) (*noteMap, error) {
 	var mapping noteMap
 	data, err := os.ReadFile(filepath.Join(cfg.ExportOptions.ExportDir, "trac-notes.json"))
 	if os.IsNotExist(err) {
@@ -357,10 +374,11 @@ func loadNoteMap(cfg *config.Config) (*noteMap, error) {
 	if err := json.Unmarshal(data, &mapping); err != nil {
 		return nil, err
 	}
+	mapping.Notes, _ = importer.SplitByTarget(mapping.Notes, target, func(r noteRecord) string { return r.Target })
 	return &mapping, nil
 }
 
-func loadAttachmentMap(path string) (*attachmentMap, error) {
+func loadAttachmentMap(path, target string) (*attachmentMap, error) {
 	var mapping attachmentMap
 	data, err := os.ReadFile(path)
 	if os.IsNotExist(err) {
@@ -372,6 +390,7 @@ func loadAttachmentMap(path string) (*attachmentMap, error) {
 	if err := json.Unmarshal(data, &mapping); err != nil {
 		return nil, err
 	}
+	mapping.Attachments, _ = importer.SplitByTarget(mapping.Attachments, target, func(r attachmentRecord) string { return r.Target })
 	return &mapping, nil
 }
 

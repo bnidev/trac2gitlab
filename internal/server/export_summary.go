@@ -1,0 +1,38 @@
+package server
+
+import (
+	"net/http"
+	"os"
+	"path/filepath"
+
+	"github.com/bnidev/trac2gitlab/internal/config"
+	"github.com/bnidev/trac2gitlab/internal/discover"
+)
+
+// handleExportSummary counts what the export wrote to data/, so the Export
+// step can show it. It is read-only and never contacts Trac.
+func (s *Server) handleExportSummary(w http.ResponseWriter, r *http.Request) {
+	dir := ResolveProject(s.Root, r.URL.Query().Get("project"))
+	cfg, err := config.LoadProject(dir)
+	if err != nil {
+		http.Error(w, err.Error(), http.StatusBadRequest)
+		return
+	}
+	if _, err := os.Stat(filepath.Join(cfg.ExportOptions.ExportDir, "tickets")); err != nil {
+		writeJSON(w, map[string]any{"exists": false})
+		return
+	}
+	res, err := discover.Run(&cfg)
+	if err != nil {
+		http.Error(w, err.Error(), http.StatusInternalServerError)
+		return
+	}
+	writeJSON(w, map[string]any{
+		"exists":       true,
+		"tickets":      res.Tickets,
+		"comments":     res.Comments,
+		"attachments":  res.Attachments,
+		"wikiPages":    res.WikiPages,
+		"wikiExcluded": res.WikiExcluded,
+	})
+}
