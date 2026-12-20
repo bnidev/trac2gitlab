@@ -255,24 +255,36 @@ function applyPrimaries(st) {
 // Counts every step change, so select can tell the user picked one while it loaded.
 let stepPicks = 0;
 
-function showStep(id) {
+// setURL records a view in the address bar. "push" adds a history entry so
+// Back returns to the previous view; "replace" rewrites the current entry for
+// automatic routing (default step, redirects, Back/Forward itself).
+// A push never stacks on the step-less "#/name" entry a project load leaves.
+let lastURL = location.href;
+function setURL(url, how) {
+  const loading = /^#\/[^/]+\/?$/.test(location.hash);
+  if (how === "push" && new URL(url, location.href).href !== location.href && !loading) history.pushState(null, "", url);
+  else history.replaceState(null, "", url);
+  lastURL = location.href;
+}
+
+function showStep(id, how = "push") {
   stepPicks++;
   app.step = id;
   for (const s of STEPS) $("pane-" + s.id).hidden = s.id !== id;
   $("sNext").textContent = STEPS.find(s => s.id === id).next;
   renderSteps();
   if (id === "execute") renderGate();
-  history.replaceState(null, "", "#/" + encodeURIComponent(app.project) + "/" + id);
+  setURL("#/" + encodeURIComponent(app.project) + "/" + id, how);
   window.scrollTo({top: 0});
 }
 
 // ---- Views ----
-function showHome() {
+function showHome(how = "push") {
   app.project = null;
   $("viewHome").hidden = false;
   $("viewWizard").hidden = true;
   $("projectSelect").value = "";
-  history.replaceState(null, "", location.pathname);
+  setURL(location.pathname + location.search, how);
   setChips();
   renderHome();
 }
@@ -1139,10 +1151,13 @@ async function saveWiki() {
 }
 
 // ---- Select project ----
-async function select(name, step) {
+// how "push" adds a history entry for a project the user opened; routing that
+// already follows the URL (load, Back/Forward) passes "replace".
+async function select(name, step, how = "push") {
   const seq = ++loadSeq;
   const picks = stepPicks;
   app.project = name;
+  setURL("#/" + encodeURIComponent(name) + (step ? "/" + step : ""), how);
   app.tested = {trac: null, gitlab: null};
   app.job = null;
   app.exportSum = null;
@@ -1190,7 +1205,7 @@ async function select(name, step) {
   }
   // A step the user picked while the project loaded wins over the default.
   const picked = stepPicks !== picks && STEPS.some(s => s.id === app.step);
-  showStep(picked ? app.step : step || STEPS[currentStep().step].id);
+  showStep(picked ? app.step : step || STEPS[currentStep().step].id, "replace");
 }
 
 // ---- Wire up ----
@@ -1271,19 +1286,31 @@ document.addEventListener("DOMContentLoaded", async () => {
   } catch (e) {
     $("projectRows").innerHTML = '<tr><td colspan="5" class="empty">Could not load projects: ' + esc(netMessage(e)) + "</td></tr>";
   }
-  // replaceState in showStep never fires hashchange, so this only reacts to
-  // the user editing the URL or using Back/Forward.
+  // applyHash follows the address bar: on load, when the user edits the URL,
+  // and on Back/Forward. setURL never fires these events, so lastURL only
+  // differs here when the browser changed the URL.
   async function applyHash() {
+    if (location.href === lastURL) return;
     const [, hashProject, hashStep] = decodeURIComponent(location.hash).match(/^#\/([^/]+)\/?([a-z]*)/) || [];
     const step = STEPS.some(s => s.id === hashStep) ? hashStep : undefined;
-    if (hashProject && app.projects.some(p => p.name === hashProject)) {
-      if (app.project === hashProject && step) showStep(step);
-      else if (app.project !== hashProject) await select(hashProject, step);
-    } else if (app.project) {
-      showHome();
+    const known = hashProject && app.projects.some(p => p.name === hashProject);
+    // Leaving the project drops unsaved input: ask like the project menu, and
+    // put the previous URL back without adding an entry if the user declines.
+    if (app.project && (!known || hashProject !== app.project) && !confirmDiscard()) {
+      history.replaceState(null, "", lastURL);
+      return;
+    }
+    lastURL = location.href;
+    if (known) {
+      if (app.project !== hashProject) await select(hashProject, step, "replace");
+      else if (step || app.step) showStep(step || app.step, "replace");
+    } else {
+      showHome("replace");
     }
   }
+  lastURL = "";
   await applyHash();
-  if (!app.project) showHome();
-  window.addEventListener("hashchange", () => { applyHash().catch(() => {}); });
+  const follow = () => { applyHash().catch(() => {}); };
+  window.addEventListener("popstate", follow);
+  window.addEventListener("hashchange", follow);
 });
