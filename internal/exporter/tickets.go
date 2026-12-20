@@ -2,6 +2,7 @@ package exporter
 
 import (
 	"encoding/json"
+	"errors"
 	"fmt"
 	"log/slog"
 	"os"
@@ -34,6 +35,7 @@ func ExportTickets(client *trac.Client, config *config.Config) error {
 	slog.Debug("Tickets found", "count", len(ids))
 
 	const maxWorkers = 10
+	var failed failures
 	var wg sync.WaitGroup
 	ticketChan := make(chan int, len(ids))
 
@@ -43,7 +45,7 @@ func ExportTickets(client *trac.Client, config *config.Config) error {
 			defer wg.Done()
 			for id := range ticketChan {
 				if err := exportSingleTicket(client, ticketsDir, id, config.ExportOptions.IncludeAttachments); err != nil {
-					slog.Error("Failed to export ticket", "ticketID", id, "error", err)
+					failed.add("ticket #%d: %v", id, err)
 				}
 			}
 		}()
@@ -56,8 +58,8 @@ func ExportTickets(client *trac.Client, config *config.Config) error {
 
 	wg.Wait()
 
-	slog.Info("Ticket export completed", "count", len(ids))
-	return nil
+	slog.Info("Ticket export finished", "count", len(ids))
+	return failed.err()
 }
 
 // exportSingleTicket exports a single ticket and its attachments
@@ -77,10 +79,11 @@ func exportSingleTicket(client *trac.Client, ticketsDir string, id int, includeA
 	encoder := json.NewEncoder(file)
 	encoder.SetIndent("", "  ")
 	if err := encoder.Encode(ticket); err != nil {
-		slog.Warn("Failed to encode ticket", "ticketID", id, "error", err)
+		_ = file.Close()
+		return fmt.Errorf("failed to write file: %w", err)
 	}
-	if cerr := file.Close(); cerr != nil {
-		slog.Warn("Failed to close ticket file", "ticketID", id, "error", cerr)
+	if err := file.Close(); err != nil {
+		return fmt.Errorf("failed to close file: %w", err)
 	}
 
 	// Download attachments
@@ -118,14 +121,12 @@ func exportSingleTicket(client *trac.Client, ticketsDir string, id int, includeA
 		attWg.Wait()
 		close(attErrs)
 
-		var errCount int
+		var errs []error
 		for err := range attErrs {
-			slog.Warn("Attachment error", "error", err)
-			errCount++
+			errs = append(errs, err)
 		}
-
-		if errCount > 0 {
-			return fmt.Errorf("%d attachment(s) failed for ticket #%d", errCount, id)
+		if len(errs) > 0 {
+			return errors.Join(errs...)
 		}
 	}
 

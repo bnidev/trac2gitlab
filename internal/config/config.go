@@ -301,6 +301,23 @@ func firstEnv(getenv func(string) string, keys ...string) string {
 	return ""
 }
 
+// QuoteEnv writes a value so that readDotEnv returns it unchanged. Only outer
+// quotes and spaces need protection, so one extra pair of quotes is enough.
+func QuoteEnv(value string) string {
+	if value != strings.TrimSpace(value) || strings.HasPrefix(value, "#") || (value != "" && strings.ContainsAny(value[:1]+value[len(value)-1:], `"'`)) {
+		return `"` + value + `"`
+	}
+	return value
+}
+
+// unquoteEnv removes one pair of matching outer quotes and nothing else.
+func unquoteEnv(value string) string {
+	if n := len(value); n >= 2 && value[0] == value[n-1] && (value[0] == '"' || value[0] == '\'') {
+		return value[1 : n-1]
+	}
+	return value
+}
+
 // readDotEnv parses a project's .env into a map. It never touches the process
 // environment: the wizard server loads many projects in one process, and
 // os.Setenv would leak one project's credentials into the next.
@@ -319,7 +336,7 @@ func readDotEnv(path string) map[string]string {
 		if !ok {
 			continue
 		}
-		env[strings.TrimSpace(key)] = strings.Trim(strings.TrimSpace(value), `"'`)
+		env[strings.TrimSpace(key)] = unquoteEnv(strings.TrimSpace(value))
 	}
 	return env
 }
