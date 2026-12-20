@@ -49,10 +49,18 @@ const $ = id => document.getElementById(id);
 const esc = s => String(s ?? "").replace(/[&<>"']/g, c => ({"&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;"}[c]));
 const q = () => "?project=" + encodeURIComponent(app.project || "");
 
+// select bumps loadSeq for each project it opens. loadTag is set only while
+// select starts its loaders, so only those requests are tied to that load.
+let loadSeq = 0, loadTag = 0;
+
 async function getJSON(url) {
+  const tag = loadTag;
   const res = await fetch(url);
   if (!res.ok) throw new Error(await errText(res));
-  return res.json();
+  const body = await res.json();
+  // Another project was opened meanwhile: drop the answer, never settle.
+  if (tag && tag !== loadSeq) return new Promise(() => {});
+  return body;
 }
 
 // errText reads an error response that may be JSON or plain text
@@ -241,7 +249,11 @@ function applyPrimaries(st) {
   }
 }
 
+// Counts every step change, so select can tell the user picked one while it loaded.
+let stepPicks = 0;
+
 function showStep(id) {
+  stepPicks++;
   app.step = id;
   for (const s of STEPS) $("pane-" + s.id).hidden = s.id !== id;
   $("sNext").textContent = STEPS.find(s => s.id === id).next;
@@ -1073,6 +1085,8 @@ async function saveWiki() {
 
 // ---- Select project ----
 async function select(name, step) {
+  const seq = ++loadSeq;
+  const picks = stepPicks;
   app.project = name;
   app.tested = {trac: null, gitlab: null};
   app.job = null;
@@ -1094,8 +1108,16 @@ async function select(name, step) {
   setPatchMode(false);
   setChips();
   try {
-    await Promise.all([loadConnection(), loadPreflight(), loadUsers(), refreshStatus(), loadValidation(), loadWiki(), loadExportCounts()]);
-    const running = !(await pollJob());
+    loadTag = seq;
+    const loads = Promise.all([loadConnection(), loadPreflight(), loadUsers(), refreshStatus(), loadValidation(), loadWiki(), loadExportCounts()]);
+    loadTag = 0;
+    await loads;
+    if (seq !== loadSeq) return;
+    loadTag = seq;
+    const job = pollJob();
+    loadTag = 0;
+    const running = !(await job);
+    if (seq !== loadSeq) return;
     if (running) startPolling();
     const problem = stepState().exportProblem;
     if (problem && !(app.job && app.job.kind === "export")) {
@@ -1107,9 +1129,13 @@ async function select(name, step) {
       applyPrimaries();
     }
   } catch (e) {
+    loadTag = 0;
+    if (seq !== loadSeq) return;
     setBanner($("verdict"), "fail", "Could not load project", netMessage(e));
   }
-  showStep(step || STEPS[currentStep().step].id);
+  // A step the user picked while the project loaded wins over the default.
+  const picked = stepPicks !== picks && STEPS.some(s => s.id === app.step);
+  showStep(picked ? app.step : step || STEPS[currentStep().step].id);
 }
 
 // ---- Wire up ----
