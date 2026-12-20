@@ -115,10 +115,26 @@ func (b *namedBody) Read(p []byte) (int, error) {
 	return n, err
 }
 
-// explain names the server in a timeout error and leaves other errors alone.
+// TimeoutError reports a server that stopped answering. It does not unwrap
+// to the network error on purpose: the GitLab library retries temporary
+// network errors even for requests that create objects, and a create that
+// timed out may still have happened on the server.
+type TimeoutError struct {
+	Host  string
+	Cause string
+}
+
+func (e *TimeoutError) Error() string {
+	return fmt.Sprintf("%s stopped answering: %s", e.Host, e.Cause)
+}
+
+// Timeout reports true, so callers can tell a timeout from other failures.
+func (e *TimeoutError) Timeout() bool { return true }
+
+// explain turns a timeout into a TimeoutError and leaves other errors alone.
 func explain(host string, err error) error {
 	if isTimeout(err) {
-		return fmt.Errorf("%s stopped answering: %w", host, err)
+		return &TimeoutError{Host: host, Cause: err.Error()}
 	}
 	return err
 }
