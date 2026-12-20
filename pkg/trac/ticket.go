@@ -57,7 +57,7 @@ func (c *Client) GetTicket(id int) (*Ticket, error) {
 	}
 
 	if desc, ok := attributes["description"].(string); ok {
-		attributes["description"] = utils.TracToMarkdown(desc)
+		attributes["description"] = toMarkdown(desc, "ticket", id, "field", "description")
 	}
 
 	attachments, err := ListAttachments(c, ResourceTicket, id)
@@ -113,11 +113,11 @@ func (c *Client) GetTicketHistory(id int) ([]ChangeLogEntry, []ChangeLogEntry, e
 
 		var oldValue, newValue *string
 		if fields[3] != nil {
-			val := utils.TracToMarkdown(fmt.Sprintf("%v", fields[3]))
+			val := toMarkdown(fmt.Sprintf("%v", fields[3]), "ticket", id, "change", i)
 			oldValue = &val
 		}
 		if fields[4] != nil {
-			val := utils.TracToMarkdown(fmt.Sprintf("%v", fields[4]))
+			val := toMarkdown(fmt.Sprintf("%v", fields[4]), "ticket", id, "change", i)
 			newValue = &val
 		}
 

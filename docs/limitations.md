@@ -35,6 +35,32 @@
   `mappings/wiki-pages.json` for overrides.
 - Unknown ticket/changeset/wiki references are left unchanged.
 
+## Markup conversion
+
+The export converts TracWiki markup to GitLab Markdown. What it cannot convert
+exactly stays in the text and is logged as a warning during the export.
+
+::: v-pre
+
+- Explicit heading anchors (`== Install == #setup`) are dropped. GitLab makes
+  its own anchors from the heading text, so links to the old anchor break.
+- Lettered and roman lists (`a.`, `i.`) become numbered lists. Markdown has no
+  other kind. Nesting is kept.
+- `[[TOC]]` and `[[PageOutline]]` become GitLab's `[[_TOC_]]`, which takes no
+  options: PageOutline options such as levels or a title are dropped.
+  `[[TOC(PageA, PageB)]]`, a list of other pages, is kept as it is.
+- `{{{#!div ...}}}` and `{{{#!span ...}}}` wrappers are removed and their text
+  is kept. Their `style` and `class` attributes are dropped. Other blocks with
+  attributes, such as `{{{#!td style="..."}}}`, are kept as they are.
+- `[[Image(file)]]` and `attachment:"file"` point at the uploaded attachment, on
+  wiki pages as in issue descriptions. On a wiki page, only the page's own
+  attachments are resolved; a reference to another page's attachment, or to a
+  file that was not uploaded, is kept and logged as a warning during the
+  migration. An image shown in the text is not listed again in the
+  attachments section.
+
+:::
+
 ## Target project
 
 - GitLab issue IIDs are sequential and never reused. Exact

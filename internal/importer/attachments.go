@@ -178,7 +178,7 @@ const attachmentsHeading = "\n\n## Attachments\n\n"
 // already linked stays as it is, so a rerun changes nothing.
 func linkAttachments(description string, ticket ticketWithAttachments, index map[string]attachmentRecord) string {
 	skip := referencedAttachments(description)
-	description = resolveAttachmentRefs(description, ticket, index)
+	description, _ = resolveAttachmentRefs(description, ticketAttachmentURL(ticket.ID, index))
 	for _, attachment := range ticket.Attachments {
 		if url := index[attachmentKey(ticket.ID, attachment.Filename)].URL; url != "" && strings.Contains(description, url) {
 			skip[attachment.Filename] = true
@@ -210,35 +210,39 @@ func (m *attachmentMapping) index() map[string]attachmentRecord {
 }
 
 // resolveAttachmentRefs rewrites Trac's inline attachment references
-// (attachment:"file" and [[Image(file, width)]]) to markdown using the uploaded
-// attachment URLs. References without an upload are left unchanged.
-func resolveAttachmentRefs(description string, ticket ticketWithAttachments, index map[string]attachmentRecord) string {
-	if description == "" ||
-		(!strings.Contains(description, "attachment:") && !strings.Contains(description, "[[Image(")) {
-		return description
+// (attachment:"file" and [[Image(file, width)]]) to markdown. url returns the
+// uploaded URL of an attachment by its name. References without an upload are
+// left unchanged and returned, so the caller can report them.
+func resolveAttachmentRefs(text string, url func(name string) (string, bool)) (string, []string) {
+	if text == "" || (!strings.Contains(text, "attachment:") && !strings.Contains(text, "[[Image(")) {
+		return text, nil
 	}
-	url := func(name string) (string, bool) {
-		record, ok := index[attachmentKey(ticket.ID, name)]
-		if !ok || record.URL == "" {
-			return "", false
-		}
-		return record.URL, true
-	}
-	description = reAttachmentRef.ReplaceAllStringFunc(description, func(m string) string {
+	var kept []string
+	text = reAttachmentRef.ReplaceAllStringFunc(text, func(m string) string {
 		name := reAttachmentRef.FindStringSubmatch(m)[1]
 		if u, ok := url(name); ok {
 			return "[" + name + "](" + u + ")"
 		}
+		kept = append(kept, m)
 		return m
 	})
-	description = reImageMacro.ReplaceAllStringFunc(description, func(m string) string {
+	text = reImageMacro.ReplaceAllStringFunc(text, func(m string) string {
 		name := reImageMacro.FindStringSubmatch(m)[1]
 		if u, ok := url(name); ok {
 			return "![" + name + "](" + u + ")"
 		}
+		kept = append(kept, m)
 		return m
 	})
-	return description
+	return text, kept
+}
+
+// ticketAttachmentURL looks up the uploaded attachments of one ticket.
+func ticketAttachmentURL(ticketID int64, index map[string]attachmentRecord) func(string) (string, bool) {
+	return func(name string) (string, bool) {
+		record, ok := index[attachmentKey(ticketID, name)]
+		return record.URL, ok && record.URL != ""
+	}
 }
 
 // referencedAttachments returns the attachment filenames referenced inline in a

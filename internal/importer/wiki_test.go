@@ -114,7 +114,7 @@ func TestWikiAttachmentSection(t *testing.T) {
 		wikiAttachmentKey("Page", "a.png"): {Page: "Page", Filename: "a.png", Markdown: "![a](/uploads/a.png)"},
 		wikiAttachmentKey("Page", "b.pdf"): {Page: "Page", Filename: "b.pdf", URL: "/uploads/b.pdf"},
 	}
-	section := wikiAttachmentSection("Page", attachments, index)
+	section := wikiAttachmentSection("Page", attachments, index, "")
 	for _, want := range []string{"## Attachments", "![a](/uploads/a.png)", "[b.pdf](/uploads/b.pdf)", "uploaded by jdoe on 2022-11-22"} {
 		if !strings.Contains(section, want) {
 			t.Errorf("section missing %q\n%s", want, section)

@@ -3,13 +3,32 @@ package utils
 import (
 	"fmt"
 	"regexp"
+	"slices"
 	"strings"
 	"time"
 )
 
+// TracToMarkdown converts Trac wiki text to GitLab Markdown. It drops the
+// warnings; exports use ConvertTracToMarkdown so they are reported.
 func TracToMarkdown(input string) string {
+	out, _ := ConvertTracToMarkdown(input)
+	return out
+}
+
+// ConvertTracToMarkdown converts Trac wiki text to GitLab Markdown. The
+// warnings name what could not be converted exactly; that text is kept as it
+// is, never dropped.
+func ConvertTracToMarkdown(input string) (string, []string) {
+	var warnings []string
+	warn := func(format string, args ...any) {
+		warnings = append(warnings, fmt.Sprintf(format, args...))
+	}
+
 	// Code is taken out first, so no rule below can change it.
 	// Multiline code blocks: {{{#!lang\n...\n}}}, closed or unclosed.
+	// #!div and #!span blocks only wrap wiki text: the wrapper goes, the text
+	// stays and is converted like the rest.
+	input = unwrapBlocks(input, warn)
 	var code codeStore
 	input = convertCodeBlocks(input, code.keep)
 	blocks := len(code)
@@ -30,13 +49,7 @@ func TracToMarkdown(input string) string {
 		return code.keep("`" + span + "`")
 	})
 
-	// Headings: = Heading 1, == Heading 2, etc.
-	reHeading := regexp.MustCompile(`(?m)^(={1,6})\s*(.+)$`)
-	input = reHeading.ReplaceAllStringFunc(input, func(m string) string {
-		parts := reHeading.FindStringSubmatch(m)
-		level := len(parts[1])
-		return strings.Repeat("#", level) + " " + parts[2]
-	})
+	input = convertHeadings(input, warn)
 
 	// Font styles
 	input = regexp.MustCompile(`'''''(.*?)'''''`).ReplaceAllString(input, `***$1***`) // bold+italic
@@ -69,15 +82,16 @@ func TracToMarkdown(input string) string {
 		return "[" + label + "](" + page + ".md)"
 	})
 
+	// [[TOC]] and [[PageOutline]] → GitLab's table of contents. Kept aside, so
+	// the link rule below does not take [[_TOC_]] for a page.
+	input = convertTableOfContents(input, code.keep, warn)
+
 	// Trac inline links/anchors: [[Page]], [[Page|label]], [[#anchor|label]].
 	// Macros like [[Image(...)]] are left for the importer (they need URLs).
 	input = convertTracLinks(input)
 
-	// Unordered lists: * item or - item
-	input = regexp.MustCompile(`(?m)^ *[\*\-] +(.*)$`).ReplaceAllString(input, "* $1")
-
-	// Ordered lists: 1. item, a. item, i. item
-	input = regexp.MustCompile(`(?m)^ *\d+\.\s+(.*)$`).ReplaceAllString(input, "1. $1")
+	// Lists: * item, - item, 1. item, a. item, i. item, nested by indentation.
+	input = convertLists(input, code.keep)
 
 	// Definition lists: term:: definition
 	input = regexp.MustCompile(`(?m)^(.+?)::\s*(.+)$`).ReplaceAllString(input, "$1\n: $2")
@@ -91,7 +105,7 @@ func TracToMarkdown(input string) string {
 	// Tables: ||cell||cell|| (after inline conversions so cells are markdown)
 	input = convertTables(input)
 
-	return code.restoreFrom(input, 0)
+	return code.restoreFrom(input, 0), warnings
 }
 
 var (
@@ -99,13 +113,186 @@ var (
 	reCodeOpen   = regexp.MustCompile(`(?s){{{\s*(?:#!(\w+))?\s*\n(.*)$`)
 	reInlineCode = regexp.MustCompile("{{{[^\n]+?}*}}}|`[^`\n]+`")
 	// A block marker with text or indentation on its line.
-	reBlockIndent = regexp.MustCompile("(?m)^[ \t]+(\x01\\d+\x01)")
-	reBlockBefore = regexp.MustCompile("([^\\s])[ \t]*(\x01\\d+\x01)")
-	reBlockAfter  = regexp.MustCompile("(\x01\\d+\x01)[ \t]*([^\\s])")
-	reTracLink    = regexp.MustCompile(`\[\[([^\]()|]+)(?:\|([^\]]+))?\]\]`)
-	reTableRow    = regexp.MustCompile(`^\s*\|\|.*\|\|\s*$`)
-	reTracEscape  = regexp.MustCompile(`(^|\s)!(\w)`)
+	reBlockIndent  = regexp.MustCompile("(?m)^[ \t]+(\x01\\d+\x01)")
+	reBlockBefore  = regexp.MustCompile("([^\\s])[ \t]*(\x01\\d+\x01)")
+	reBlockAfter   = regexp.MustCompile("(\x01\\d+\x01)[ \t]*([^\\s])")
+	reTracLink     = regexp.MustCompile(`\[\[([^\]()|]+)(?:\|([^\]]+))?\]\]`)
+	reTableRow     = regexp.MustCompile(`^\s*\|\|.*\|\|\s*$`)
+	reTracEscape   = regexp.MustCompile(`(^|\s)!(\w)`)
+	reListItem     = regexp.MustCompile(`^( *)([*-]|\d+\.|[a-zA-Z]\.|[ivxIVX]{1,5}\.)[ \t]+(.*)$`)
+	reLetterMarker = regexp.MustCompile(`^[a-zA-Z]+\.$`)
+	// {{{#!name args}}} opening a block, on one line or with #!name on the next.
+	reWrapperOpen   = regexp.MustCompile(`^\s*{{{\s*#!(\w+)((?:\s.*)?)$`)
+	reProcessorLine = regexp.MustCompile(`^\s*#!(\w+)((?:\s.*)?)$`)
+	reTOCMacro      = regexp.MustCompile(`\[\[(TOC|PageOutline)(?:\(([^)]*)\))?\]\]`)
+	// = Heading =, with optional closing equals signs and an explicit anchor.
+	reHeading       = regexp.MustCompile(`(?m)^(={1,6})[ \t]*(.+?)[ \t]*(\r?)$`)
+	reHeadingAnchor = regexp.MustCompile(`[ \t]+(#\S+)$`)
 )
+
+// convertHeadings rewrites = Heading = as # Heading. The closing equals signs
+// are optional in Trac. GitLab makes its own anchors, so an explicit Trac anchor
+// (== Heading == #anchor) is dropped with a warning.
+func convertHeadings(input string, warn func(string, ...any)) string {
+	return reHeading.ReplaceAllStringFunc(input, func(m string) string {
+		parts := reHeading.FindStringSubmatch(m)
+		text := parts[2]
+		if anchor := reHeadingAnchor.FindStringSubmatch(text); anchor != nil {
+			warn("heading anchor %q dropped: GitLab makes its own anchors", anchor[1])
+			text = strings.TrimSuffix(text, anchor[0])
+		}
+		if title := strings.TrimSpace(strings.TrimRight(text, "= \t")); title != "" {
+			text = title
+		}
+		return strings.Repeat("#", len(parts[1])) + " " + text + parts[3]
+	})
+}
+
+// convertLists rewrites Trac list items as Markdown ones. Trac nests items by
+// their indentation; Markdown needs a nested item indented to the text of its
+// parent. Ordered items of any kind (1., a., i.) become 1. A letter or roman
+// marker counts only when indented, so prose such as "a. b" stays as it is.
+// The marker and its indentation are kept aside, so the blockquote rule does
+// not take an indented item for a quote.
+func convertLists(input string, keep func(string) string) string {
+	type level struct{ indent, width int }
+	var stack []level
+	lines := strings.Split(input, "\n")
+	for i, line := range lines {
+		m := reListItem.FindStringSubmatch(line)
+		indent := 0
+		if m != nil {
+			indent = len(m[1])
+		}
+		if m == nil || (indent == 0 && reLetterMarker.MatchString(m[2])) {
+			stack = stack[:0]
+			continue
+		}
+		for len(stack) > 0 && stack[len(stack)-1].indent >= indent {
+			stack = stack[:len(stack)-1]
+		}
+		prefix := 0
+		for _, l := range stack {
+			prefix += l.width
+		}
+		marker := "1."
+		if m[2] == "*" || m[2] == "-" {
+			marker = "*"
+		}
+		stack = append(stack, level{indent: indent, width: len(marker) + 1})
+		lines[i] = keep(strings.Repeat(" ", prefix)+marker+" ") + m[3]
+	}
+	return strings.Join(lines, "\n")
+}
+
+// convertTableOfContents rewrites [[TOC]] and [[PageOutline]] as [[_TOC_]].
+// GitLab's table of contents takes no options, so PageOutline options (levels,
+// title, inline) are dropped with a warning. [[TOC(PageA, PageB)]] lists other
+// pages, which GitLab cannot do, so it is kept with a warning.
+func convertTableOfContents(input string, keep func(string) string, warn func(string, ...any)) string {
+	return reTOCMacro.ReplaceAllStringFunc(input, func(m string) string {
+		parts := reTOCMacro.FindStringSubmatch(m)
+		args := strings.TrimSpace(parts[2])
+		switch {
+		case args == "":
+		case parts[1] == "PageOutline":
+			warn("%s options dropped: GitLab's table of contents takes none", m)
+		default:
+			warn("%s kept: GitLab's table of contents cannot list other pages", m)
+			return m
+		}
+		return keep("[[_TOC_]]")
+	})
+}
+
+// wrapperGone marks a line of a removed block wrapper. NUL is not valid in
+// Trac text, which comes over XML-RPC.
+const wrapperGone = "\x00"
+
+// unwrapBlocks removes {{{#!div ...}}} and {{{#!span ...}}} wrappers and keeps
+// their content. Their attributes (style, class) have no Markdown form and are
+// dropped with a warning. Blocks are counted line by line, so code and other
+// blocks inside a wrapper, and wrappers inside code, stay as they are. Another
+// block with attributes, such as {{{#!td style="..."}}}, is kept with a warning.
+func unwrapBlocks(input string, warn func(string, ...any)) string {
+	if !strings.Contains(input, "#!") {
+		return input
+	}
+	const (
+		wrapper = iota
+		code
+	)
+	var stack []int
+	lines := strings.Split(input, "\n")
+	for i := 0; i < len(lines); i++ {
+		line := strings.TrimSuffix(lines[i], "\r")
+		inCode := slices.Contains(stack, code)
+		name, attrs, next := "", "", i
+		if m := reWrapperOpen.FindStringSubmatch(line); m != nil {
+			name, attrs = m[1], m[2]
+		} else if strings.TrimSpace(line) == "{{{" && i+1 < len(lines) {
+			if m := reProcessorLine.FindStringSubmatch(strings.TrimSuffix(lines[i+1], "\r")); m != nil {
+				name, attrs, next = m[1], m[2], i+1
+			}
+		}
+		if strings.Contains(attrs, "}}}") {
+			name = "" // a one-line block: {{{#!div text}}}
+		}
+		switch {
+		case name != "" && !inCode && (name == "div" || name == "span"):
+			if attrs = strings.TrimSpace(attrs); attrs != "" {
+				warn("#!%s attributes dropped, content kept: %s", name, attrs)
+			}
+			for ; i <= next; i++ {
+				lines[i] = wrapperGone
+			}
+			i--
+			stack = append(stack, wrapper)
+		case name != "" && strings.TrimSpace(attrs) != "" && !inCode:
+			warn("{{{#!%s%s block kept as it is: it has no Markdown form", name, attrs)
+			stack = append(stack, code)
+		case strings.HasPrefix(strings.TrimSpace(line), "}}}") && len(stack) > 0:
+			top := stack[len(stack)-1]
+			stack = stack[:len(stack)-1]
+			if top == wrapper {
+				if rest := strings.TrimSpace(strings.TrimPrefix(strings.TrimSpace(line), "}}}")); rest != "" {
+					lines[i] = rest
+				} else {
+					lines[i] = wrapperGone
+				}
+			}
+		case opensBlock(line):
+			stack = append(stack, code)
+		}
+	}
+	return dropWrapperLines(lines)
+}
+
+// opensBlock reports whether a {{{ on the line is left open at its end.
+func opensBlock(line string) bool {
+	open := strings.LastIndex(line, "{{{")
+	return open >= 0 && !strings.Contains(line[open:], "}}}")
+}
+
+// dropWrapperLines removes the lines of removed wrappers. One becomes a blank
+// line where it parted two blocks of text, so they do not run together.
+func dropWrapperLines(lines []string) string {
+	out := make([]string, 0, len(lines))
+	for i, line := range lines {
+		if line != wrapperGone {
+			out = append(out, line)
+			continue
+		}
+		atEdge := len(out) == 0 || i == len(lines)-1
+		if atEdge || isBlank(out[len(out)-1]) || isBlank(lines[i+1]) || lines[i+1] == wrapperGone {
+			continue
+		}
+		out = append(out, "")
+	}
+	return strings.Join(out, "\n")
+}
+
+func isBlank(line string) bool { return strings.TrimSpace(line) == "" }
 
 // convertCodeBlocks turns Trac {{{ ... }}} blocks into fenced code. Trac emits
 // code to the end of the page when the block is never closed, so the unclosed
