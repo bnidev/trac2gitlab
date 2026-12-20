@@ -62,6 +62,10 @@ phases:
       - "..."
 ```
 
+A dry-run after a real run does not replace the real run's record: the file
+then holds the dry-run at the top and the last real run under `last_execute`,
+and the next `--execute` continues from `last_execute`.
+
 Per-object mappings (`data/trac-notes.json`, `data/trac-attachments.json`,
 `data/trac-wiki-attachments.json`) let reruns skip completed objects. Rerun the
 same command to retry failed work.

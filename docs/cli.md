@@ -73,7 +73,9 @@ trac2gitlab status --project-dir projects/my-project --json
 ```
 
 Reads `state/migration.yaml` and prints the overall status, phase counters, first
-error per phase, and a suggested next step. `--json` is intended for agents/UI.
+error per phase, and a suggested next step. When the last run was a dry-run
+after a real run, it also prints the last real run (`LastExecute` in `--json`).
+`--json` is intended for agents/UI.
 Does not require GitLab or Trac credentials.
 
 ## `migrate`

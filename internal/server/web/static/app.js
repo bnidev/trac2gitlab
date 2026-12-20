@@ -157,7 +157,10 @@ function stepState(c = app) {
   const phases = c.status?.Phases || {};
   const ran = Object.keys(phases).length > 0;
   const jobDone = kind => c.job && c.job.kind === kind && c.job.status === "completed";
-  const executed = ran && c.status && !c.status.DryRun && c.status.Status === "completed";
+  // The last real run: the top-level record, or LastExecute when a newer dry-run replaced it there.
+  const real = c.status?.DryRun ? c.status.LastExecute : c.status;
+  const realRan = Object.keys(real?.Phases || {}).length > 0;
+  const executed = realRan && real.Status === "completed";
   const p = c.projects.find(x => x.name === c.project) || {};
   return {
     // Connected means both services are known good: a Test button result, else preflight's checks.
@@ -171,8 +174,8 @@ function stepState(c = app) {
     dryrun: (ran && c.status?.DryRun && c.status.Status === "completed") || jobDone("dry-run") || executed,
     execute: executed || jobDone("execute"),
     // The last real run ended with errors, or was cut off.
-    executeProblem: !ran || !c.status || c.status.DryRun || (c.job?.kind === "execute" && c.job.status !== "failed") ? "" :
-      c.status.Status === "failed" ? "Finished with errors" : c.status.Status === "running" && c.job?.status !== "running" ? "Interrupted" : "",
+    executeProblem: !realRan || (c.job?.kind === "execute" && c.job.status !== "failed") ? "" :
+      real.Status === "failed" ? "Finished with errors" : real.Status === "running" && c.job?.status !== "running" ? "Interrupted" : "",
     finish: !!p.hasValidation && kindOf(p.validationVerdict) !== "fail",
     finishProblem: p.hasValidation && kindOf(p.validationVerdict) === "fail" && !(c.job?.kind === "validate" && c.job.status !== "failed") ? "Validation failed" : "",
     preflightOk: pre === "ok" || pre === "warn",
@@ -714,23 +717,37 @@ async function validateUsers() {
 // ---- Jobs, state, plan ----
 const PHASE_ORDER = ["milestones", "labels", "issues", "notes", "comments", "attachments", "wiki"];
 
-function renderPlan() {
-  const phases = app.status?.Phases || {};
-  const names = Object.keys(phases).sort((a, b) => {
+function sortedPhases(phases) {
+  return Object.keys(phases).sort((a, b) => {
     const ia = PHASE_ORDER.indexOf(a), ib = PHASE_ORDER.indexOf(b);
     return (ia < 0 ? 99 : ia) - (ib < 0 ? 99 : ib) || a.localeCompare(b);
   });
-  const mode = app.status?.DryRun ? "dry-run" : "execute";
-  const html = names.length ? '<table class="table"><thead><tr><th>Phase</th><th class="num">Total</th><th class="num">Done</th><th class="num">Skipped</th><th class="num">Failed</th><th class="w-status">Status</th></tr></thead><tbody>' +
-    names.map(n => {
+}
+
+// The phase table of one run: title names the run, footer says where it came from.
+function phaseTable(phases, title, footer) {
+  return '<div class="table-title">' + esc(title) + '</div><table class="table"><thead><tr><th>Phase</th><th class="num">Total</th><th class="num">Done</th><th class="num">Skipped</th><th class="num">Failed</th><th class="w-status">Status</th></tr></thead><tbody>' +
+    sortedPhases(phases).map(n => {
       const p = phases[n];
       const k = p.Failed > 0 || p.Status === "failed" ? "fail" : p.Status === "completed" ? "ok" : p.Status === "running" ? "run" : "";
       const n0 = v => '<td class="num' + (v ? "" : " dim") + '">' + (v || 0).toLocaleString() + "</td>";
       return '<tr class="' + (k === "fail" ? "fail" : "") + '"><td><b style="font-weight:500">' + esc(titleCase(n)) + "</b>" +
         (p.Errors && p.Errors.length ? '<div class="muted small">' + esc(p.Errors.slice(0, 2).join(" · ")) + (p.Errors.length > 2 ? " · +" + (p.Errors.length - 2) + " more" : "") + "</div>" : "") +
         "</td>" + n0(p.Total) + n0(p.Completed) + n0(p.Skipped) + n0(p.Failed) + "<td>" + pill(titleCase(p.Status || "pending"), k) + "</td></tr>";
-    }).join("") + '</tbody></table><div class="muted small" style="padding:10px 20px;border-top:1px solid var(--line)">From the last ' + mode + " in state/migration.yaml</div>"
+    }).join("") + '</tbody></table><div class="muted small" style="padding:10px 20px;border-top:1px solid var(--line)">' + footer + "</div>";
+}
+
+function renderPlan() {
+  const phases = app.status?.Phases || {};
+  const names = sortedPhases(phases);
+  const mode = app.status?.DryRun ? "dry-run" : "execute";
+  const html = names.length ? phaseTable(phases, mode === "dry-run" ? "Last dry-run: the plan, nothing written" : "Last execute: written to GitLab", "From the last " + mode + " in state/migration.yaml")
     : '<div class="empty">No plan yet. <button class="btn link" type="button" data-goto-dry>Go to dry-run' + icon("arrow-right") + "</button></div>";
+  // A newer dry-run sits on top of the last real run: show that run's result too.
+  const last = app.status?.DryRun ? app.status.LastExecute : null;
+  const lastEl = $("lastExecute");
+  lastEl.hidden = !Object.keys(last?.Phases || {}).length;
+  lastEl.innerHTML = lastEl.hidden ? "" : phaseTable(last.Phases, "Last execute: written to GitLab", "From the last execute" + (last.FinishedAt ? ", finished " + esc(ago(last.FinishedAt)) : "") + " in state/migration.yaml");
   document.querySelectorAll("[data-plan]").forEach(el => { el.innerHTML = html; });
   document.querySelectorAll("[data-goto-dry]").forEach(b => b.addEventListener("click", () => showStep("dryrun")));
   $("sCounts").innerHTML = names.length ? names.map(n => '<div class="stat"><span>' + esc(titleCase(n)) + '</span><b>' + (phases[n].Total || 0).toLocaleString() + "</b></div>").join("")

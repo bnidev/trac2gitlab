@@ -22,6 +22,12 @@ func TestNextStep(t *testing.T) {
 		{"failed", &state.Migration{Status: state.StatusFailed, Phases: map[string]*state.Phase{"issues": {}}}, "rerun"},
 		{"dry-run", &state.Migration{Status: state.StatusCompleted, DryRun: true, Phases: map[string]*state.Phase{"issues": {}}}, "execute"},
 		{"completed", &state.Migration{Status: state.StatusCompleted, Phases: map[string]*state.Phase{"issues": {}}}, "patch"},
+		{"dry-run after execute", &state.Migration{Status: state.StatusCompleted, DryRun: true, Phases: map[string]*state.Phase{"issues": {}},
+			LastExecute: &state.Migration{Status: state.StatusCompleted, Phases: map[string]*state.Phase{"issues": {}}}}, "patch"},
+		{"dry-run after failed execute", &state.Migration{Status: state.StatusCompleted, DryRun: true, Phases: map[string]*state.Phase{"issues": {}},
+			LastExecute: &state.Migration{Status: state.StatusFailed, Phases: map[string]*state.Phase{"issues": {}}}}, "--execute"},
+		{"dry-run after interrupted execute", &state.Migration{Status: state.StatusCompleted, DryRun: true, Phases: map[string]*state.Phase{"issues": {}},
+			LastExecute: &state.Migration{Status: state.StatusRunning, Phases: map[string]*state.Phase{"issues": {}}}}, "interrupted"},
 	}
 	for _, tc := range cases {
 		if got := nextStep(dir, tc.run); !strings.Contains(got, tc.want) {

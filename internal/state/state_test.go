@@ -1,6 +1,7 @@
 package state
 
 import (
+	"os"
 	"path/filepath"
 	"testing"
 )
@@ -56,5 +57,83 @@ func TestFinishPhaseSkipped(t *testing.T) {
 	m.FinishPhase("notes", 25, 25, 0, 16, nil)
 	if got := m.Phases["notes"].Skipped; got != 16 {
 		t.Fatalf("skipped = %d, want 16", got)
+	}
+}
+
+// A dry-run after a real run keeps the real run as LastExecute, and the next
+// real run continues from that record, never from the dry-run's counts.
+func TestBeginKeepsLastExecute(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "migration.yaml")
+	real := Begin(&Migration{Phases: map[string]*Phase{}}, false)
+	real.StartPhase("issues")
+	real.FinishPhase("issues", 5, 5, 0, 0, nil)
+	real.Finish(false)
+	if err := real.Save(path); err != nil {
+		t.Fatal(err)
+	}
+
+	saved, err := Load(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	dry := Begin(saved, true)
+	dry.StartPhase("issues")
+	dry.FinishPhase("issues", 9, 9, 0, 0, nil)
+	dry.Finish(false)
+	if err := dry.Save(path); err != nil {
+		t.Fatal(err)
+	}
+
+	saved, err = Load(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !saved.DryRun || saved.Phases["issues"].Total != 9 {
+		t.Fatalf("top-level run = %+v, want the dry-run", saved)
+	}
+	last := saved.LastExecuteRun()
+	if last == nil || last.DryRun || last.Status != StatusCompleted || last.Phases["issues"].Total != 5 {
+		t.Fatalf("last execute = %+v", last)
+	}
+
+	// A second dry-run still keeps the same real run.
+	if again := Begin(saved, true); again.LastExecute == nil || again.LastExecute.Phases["issues"].Total != 5 {
+		t.Fatalf("second dry-run lost the real run: %+v", again.LastExecute)
+	}
+
+	next := Begin(saved, false)
+	if next.DryRun || next.LastExecute != nil || next.Status != StatusRunning || next.Phases["issues"].Total != 5 {
+		t.Fatalf("next real run = %+v, want it to continue from the real run", next)
+	}
+}
+
+func TestBeginWithoutRealRun(t *testing.T) {
+	for _, saved := range []*Migration{
+		{Status: StatusPending, Phases: map[string]*Phase{}},
+		// An old file whose last run was a dry-run: its counts must not leak into a real run.
+		{Status: StatusCompleted, DryRun: true, Phases: map[string]*Phase{"issues": {Status: StatusCompleted, Total: 9}}},
+	} {
+		if got := Begin(saved, false); len(got.Phases) != 0 || got.DryRun {
+			t.Fatalf("real run from %+v = %+v", saved, got)
+		}
+		if got := Begin(saved, true); got.LastExecute != nil || saved.LastExecuteRun() != nil {
+			t.Fatalf("dry-run from %+v invented a real run", saved)
+		}
+	}
+}
+
+// Files written before last_execute existed still load.
+func TestLoadOldFormat(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "migration.yaml")
+	old := "status: completed\ndry_run: false\nstarted_at: 2026-11-09T13:00:00Z\nphases:\n  issues:\n    status: completed\n    total: 3\n    completed: 3\n    failed: 0\n"
+	if err := os.WriteFile(path, []byte(old), 0644); err != nil {
+		t.Fatal(err)
+	}
+	m, err := Load(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if last := m.LastExecuteRun(); last == nil || last.Phases["issues"].Total != 3 {
+		t.Fatalf("last execute = %+v", last)
 	}
 }
