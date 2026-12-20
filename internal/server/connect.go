@@ -71,7 +71,7 @@ func (s *Server) handleTestTrac(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if err := client.ValidateExpectedMethods(); err != nil {
-		t.done(false, withAuthHint(err.Error(), "check TRAC_USER/TRAC_PASSWORD in .env"))
+		t.done(false, withAuthHint(err.Error(), tracAuthHint(&cfg)))
 		return
 	}
 	msg := "expected methods ok"
@@ -125,6 +125,17 @@ func withAuthHint(msg, hint string) string {
 		return msg + " — " + hint
 	}
 	return msg
+}
+
+// tracAuthHint names the Trac login to check after a 401, using the wizard's
+// field labels. The htaccess login replaces the Trac account on the wire, so
+// when one is set it is the only login Trac saw.
+func tracAuthHint(cfg *config.Config) string {
+	if cfg.Trac.HtaccessUser != "" {
+		return "check the htaccess user and htaccess password under Trac source (TRAC_HTACCESS_USER/TRAC_HTACCESS_PASSWORD in .env)"
+	}
+	return "check the Username and Password under Trac source (TRAC_USER/TRAC_PASSWORD in .env); " +
+		"if Trac is behind HTTP basic auth, tick that box and fill in the htaccess user and htaccess password (TRAC_HTACCESS_USER/TRAC_HTACCESS_PASSWORD)"
 }
 
 // connectionForm is the editable, non-secret part of a project's connection.
