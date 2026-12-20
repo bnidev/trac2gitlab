@@ -6,7 +6,8 @@ import (
 	"runtime"
 )
 
-func openBrowser(url string) error {
+// openBrowser is a variable so tests do not start a browser.
+var openBrowser = func(url string) error {
 	var cmd *exec.Cmd
 	switch runtime.GOOS {
 	case "darwin":

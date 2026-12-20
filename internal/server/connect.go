@@ -129,25 +129,27 @@ func withAuthHint(msg, hint string) string {
 
 // connectionForm is the editable, non-secret part of a project's connection.
 // Secrets (passwords, tokens) are write-only: accepted on PUT, never returned.
+// A missing username keeps the saved login. An empty one removes it together
+// with its password, unless a new password is sent.
 type connectionForm struct {
-	TracBaseURL    string `json:"tracBaseUrl"`
-	TracRPCPath    string `json:"tracRpcPath"`
-	TracUser       string `json:"tracUser,omitempty"`
-	TracPassword   string `json:"tracPassword,omitempty"`
-	TracGateUser   string `json:"tracGateUser,omitempty"`
-	TracGatePass   string `json:"tracGatePass,omitempty"`
-	GitlabGateUser string `json:"gitlabGateUser,omitempty"`
-	GitlabGatePass string `json:"gitlabGatePass,omitempty"`
-	GitLabURL      string `json:"gitlabUrl"`
-	GitLabToken    string `json:"gitlabToken,omitempty"`
-	GitLabProj     string `json:"gitlabProject"`
-	HasEnv         bool   `json:"hasEnv"`
-	HasTracPass    bool   `json:"hasTracPassword"`
-	HasTracGate    bool   `json:"hasTracGatePassword"`
-	HasGitlabGate  bool   `json:"hasGitlabGatePassword"`
-	HasToken       bool   `json:"hasGitlabToken"`
-	TracOK         *bool  `json:"tracOk"`   // result for exactly the saved settings; null when never tested
-	GitLabOK       *bool  `json:"gitlabOk"` // result for exactly the saved settings; null when never tested
+	TracBaseURL    string  `json:"tracBaseUrl"`
+	TracRPCPath    string  `json:"tracRpcPath"`
+	TracUser       *string `json:"tracUser,omitempty"`
+	TracPassword   string  `json:"tracPassword,omitempty"`
+	TracGateUser   *string `json:"tracGateUser,omitempty"`
+	TracGatePass   string  `json:"tracGatePass,omitempty"`
+	GitlabGateUser *string `json:"gitlabGateUser,omitempty"`
+	GitlabGatePass string  `json:"gitlabGatePass,omitempty"`
+	GitLabURL      string  `json:"gitlabUrl"`
+	GitLabToken    string  `json:"gitlabToken,omitempty"`
+	GitLabProj     string  `json:"gitlabProject"`
+	HasEnv         bool    `json:"hasEnv"`
+	HasTracPass    bool    `json:"hasTracPassword"`
+	HasTracGate    bool    `json:"hasTracGatePassword"`
+	HasGitlabGate  bool    `json:"hasGitlabGatePassword"`
+	HasToken       bool    `json:"hasGitlabToken"`
+	TracOK         *bool   `json:"tracOk"`   // result for exactly the saved settings; null when never tested
+	GitLabOK       *bool   `json:"gitlabOk"` // result for exactly the saved settings; null when never tested
 }
 
 // handleGetConnection returns the connection form without secrets.
@@ -165,9 +167,9 @@ func (s *Server) handleGetConnection(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, connectionForm{
 		TracBaseURL:    cfg.Trac.BaseURL,
 		TracRPCPath:    cfg.Trac.RPCPath,
-		TracUser:       cfg.Trac.Username,
-		TracGateUser:   cfg.Trac.HtaccessUser,
-		GitlabGateUser: cfg.GitLab.HtaccessUser,
+		TracUser:       &cfg.Trac.Username,
+		TracGateUser:   &cfg.Trac.HtaccessUser,
+		GitlabGateUser: &cfg.GitLab.HtaccessUser,
 		GitLabURL:      cfg.GitLab.BaseURL,
 		GitLabProj:     project,
 		HasEnv:         hasFile(dir, ".env"),
@@ -227,24 +229,20 @@ func (s *Server) handlePutConnection(w http.ResponseWriter, r *http.Request) {
 	if v := strings.TrimSpace(form.TracBaseURL); v != "" {
 		env["TRAC_URL"] = v
 	}
-	if v := form.TracUser; v != "" {
-		env["TRAC_USER"] = v
+	login := func(userKey, passKey string, user *string, pass string) {
+		if user != nil {
+			env[userKey] = strings.TrimSpace(*user)
+			if env[userKey] == "" {
+				env[passKey] = "" // removes the line
+			}
+		}
+		if pass != "" {
+			env[passKey] = pass
+		}
 	}
-	if v := form.TracPassword; v != "" {
-		env["TRAC_PASSWORD"] = v
-	}
-	if v := form.TracGateUser; v != "" {
-		env["TRAC_HTACCESS_USER"] = v
-	}
-	if v := form.TracGatePass; v != "" {
-		env["TRAC_HTACCESS_PASSWORD"] = v
-	}
-	if v := form.GitlabGateUser; v != "" {
-		env["GITLAB_HTACCESS_USER"] = v
-	}
-	if v := form.GitlabGatePass; v != "" {
-		env["GITLAB_HTACCESS_PASSWORD"] = v
-	}
+	login("TRAC_USER", "TRAC_PASSWORD", form.TracUser, form.TracPassword)
+	login("TRAC_HTACCESS_USER", "TRAC_HTACCESS_PASSWORD", form.TracGateUser, form.TracGatePass)
+	login("GITLAB_HTACCESS_USER", "GITLAB_HTACCESS_PASSWORD", form.GitlabGateUser, form.GitlabGatePass)
 	if v := strings.TrimSpace(form.GitLabURL); v != "" {
 		env["GITLAB_URL"] = v
 	}
@@ -355,6 +353,11 @@ func mergeDotEnv(path string, updates map[string]string) error {
 	if raw, err := os.ReadFile(path); err == nil {
 		lines = strings.Split(string(raw), "\n")
 	}
+	for key, v := range updates {
+		if strings.ContainsAny(v, "\r\n") {
+			return fmt.Errorf("%s must not contain a line break", key)
+		}
+	}
 	seen := map[string]bool{}
 	var out []string
 	for _, line := range lines {
@@ -369,14 +372,14 @@ func mergeDotEnv(path string, updates map[string]string) error {
 			if v == "" {
 				continue
 			}
-			out = append(out, key+"="+v)
+			out = append(out, key+"="+config.QuoteEnv(v))
 			continue
 		}
 		out = append(out, line)
 	}
 	for key, v := range updates {
 		if !seen[key] && v != "" {
-			out = append(out, key+"="+v)
+			out = append(out, key+"="+config.QuoteEnv(v))
 		}
 	}
 	joined := strings.Join(out, "\n")

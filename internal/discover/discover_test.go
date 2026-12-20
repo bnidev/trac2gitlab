@@ -9,6 +9,7 @@ import (
 	"time"
 
 	"github.com/bnidev/trac2gitlab/internal/config"
+	"github.com/bnidev/trac2gitlab/internal/identity"
 	"github.com/bnidev/trac2gitlab/pkg/trac"
 )
 
@@ -57,7 +58,7 @@ func TestRun(t *testing.T) {
 func TestWriteUsers(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "mappings", "users.yaml")
 	result := &Result{Authors: []Author{{Name: "John Doe"}}}
-	if err := WriteUsers(path, result); err != nil {
+	if _, err := WriteUsers(path, result); err != nil {
 		t.Fatalf("WriteUsers: %v", err)
 	}
 	data, err := os.ReadFile(path)
@@ -67,8 +68,38 @@ func TestWriteUsers(t *testing.T) {
 	if !strings.Contains(string(data), "action: unresolved") || !strings.Contains(string(data), "trac_username: John Doe") {
 		t.Fatalf("users.yaml = %s", data)
 	}
-	if err := WriteUsers(path, result); err == nil {
-		t.Fatal("WriteUsers should refuse to overwrite")
+}
+
+func TestWriteUsersAddsNewAuthors(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "users.yaml")
+	const before = "# reviewed by hand\nusers:\n    ann:\n        trac_username: Ann # left\n        gitlab: ann.smith\n        confidence: manual\n"
+	if err := os.WriteFile(path, []byte(before), 0600); err != nil {
+		t.Fatal(err)
+	}
+	result := &Result{Authors: []Author{{Name: "ann"}, {Name: "Bob"}, {Name: "bob"}, {Name: "Ann@x.org", GitLab: "ann2", Matched: "email"}}}
+	added, err := WriteUsers(path, result)
+	if err != nil || len(added) != 2 {
+		t.Fatalf("added %+v, %v", added, err)
+	}
+	data, _ := os.ReadFile(path)
+	if !strings.HasPrefix(string(data), before) {
+		t.Fatalf("existing entries changed:\n%s", data)
+	}
+	mapping, err := identity.Parse(data)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if bob, ok := mapping.Resolve("bob"); !ok || bob.Resolved() {
+		t.Fatalf("bob = %+v, %v", bob, ok)
+	}
+	if u, ok := mapping.Resolve("ann@x.org"); !ok || u.GitLab != "ann2" {
+		t.Fatalf("email match = %+v, %v", u, ok)
+	}
+	if added, err := WriteUsers(path, result); err != nil || len(added) != 0 {
+		t.Fatalf("second run added %+v, %v", added, err)
+	}
+	if again, _ := os.ReadFile(path); string(again) != string(data) {
+		t.Fatal("second run changed the file")
 	}
 }
 

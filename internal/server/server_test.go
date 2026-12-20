@@ -49,7 +49,7 @@ func TestStatusMissingStateIsPending(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	req := httptest.NewRequest("GET", "/api/status?project=demo", nil)
+	req := newRequest("GET", "/api/status?project=demo", nil)
 	rec := httptest.NewRecorder()
 	srv.Handler().ServeHTTP(rec, req)
 	if rec.Code != http.StatusOK {
@@ -78,7 +78,7 @@ func TestPreflightRunWritesReport(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	req := httptest.NewRequest("POST", "/api/preflight/run?project=demo", nil)
+	req := newRequest("POST", "/api/preflight/run?project=demo", nil)
 	rec := httptest.NewRecorder()
 	srv.Handler().ServeHTTP(rec, req)
 	if rec.Code != http.StatusOK {
@@ -102,14 +102,14 @@ func TestPatchAndValidateRejectMissingConfig(t *testing.T) {
 		t.Fatal(err)
 	}
 	for _, path := range []string{"/api/patch", "/api/patch?apply=true"} {
-		req := httptest.NewRequest("GET", path+"?project=nope", nil)
+		req := newRequest("GET", path+"?project=nope", nil)
 		rec := httptest.NewRecorder()
 		srv.Handler().ServeHTTP(rec, req)
 		if rec.Code != http.StatusBadRequest {
 			t.Fatalf("patch %s status %d, want 400", path, rec.Code)
 		}
 	}
-	req := httptest.NewRequest("POST", "/api/validate/run?project=nope", nil)
+	req := newRequest("POST", "/api/validate/run?project=nope", nil)
 	rec := httptest.NewRecorder()
 	srv.Handler().ServeHTTP(rec, req)
 	if rec.Code != http.StatusBadRequest {
@@ -124,7 +124,7 @@ func TestConnectEndpoints(t *testing.T) {
 		t.Fatal(err)
 	}
 	post := func(name string) *httptest.ResponseRecorder {
-		req := httptest.NewRequest("POST", "/api/projects", strings.NewReader(`{"name":"`+name+`"}`))
+		req := newRequest("POST", "/api/projects", strings.NewReader(`{"name":"`+name+`"}`))
 		rec := httptest.NewRecorder()
 		srv.Handler().ServeHTTP(rec, req)
 		return rec
@@ -142,7 +142,7 @@ func TestConnectEndpoints(t *testing.T) {
 		t.Fatal("expected migration.yaml in new project")
 	}
 	get := func() *httptest.ResponseRecorder {
-		req := httptest.NewRequest("GET", "/api/project/connection?project=demo", nil)
+		req := newRequest("GET", "/api/project/connection?project=demo", nil)
 		rec := httptest.NewRecorder()
 		srv.Handler().ServeHTTP(rec, req)
 		return rec
@@ -161,7 +161,7 @@ func TestConnectEndpoints(t *testing.T) {
 		}
 	}
 	putBody := `{"tracBaseUrl":"https://trac.local","gitlabUrl":"https://gl.local","gitlabProject":"grp/proj","tracUser":"u","tracPassword":"p","tracGateUser":"gu","tracGatePass":"gp","gitlabGateUser":"hu","gitlabGatePass":"hp","gitlabToken":"t"}`
-	req := httptest.NewRequest("PUT", "/api/project/connection?project=demo", strings.NewReader(putBody))
+	req := newRequest("PUT", "/api/project/connection?project=demo", strings.NewReader(putBody))
 	rec := httptest.NewRecorder()
 	srv.Handler().ServeHTTP(rec, req)
 	if rec.Code != http.StatusOK {
@@ -208,7 +208,7 @@ func TestExecuteGate(t *testing.T) {
 		t.Fatal(err)
 	}
 	post := func(body string) *httptest.ResponseRecorder {
-		req := httptest.NewRequest("POST", "/api/migrate/execute?project=demo", strings.NewReader(body))
+		req := newRequest("POST", "/api/migrate/execute?project=demo", strings.NewReader(body))
 		rec := httptest.NewRecorder()
 		srv.Handler().ServeHTTP(rec, req)
 		return rec
@@ -225,7 +225,12 @@ func TestExecuteGate(t *testing.T) {
 	if rec := post(`{"confirm": true}`); rec.Code != http.StatusConflict {
 		t.Fatalf("blocked status %d, want 409", rec.Code)
 	}
-	if err := os.WriteFile(filepath.Join(dir, "reports", "preflight.json"), []byte(`{"verdict":"READY"}`), 0644); err != nil {
+	cfg, err := config.LoadProject(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	ready := `{"verdict":"READY","settings":"` + preflightSettings(&cfg) + `"}`
+	if err := os.WriteFile(filepath.Join(dir, "reports", "preflight.json"), []byte(ready), 0644); err != nil {
 		t.Fatal(err)
 	}
 	rec := post(`{"confirm": true}`)
@@ -306,14 +311,14 @@ func TestRunEndpointsRejectMissingConfig(t *testing.T) {
 		t.Fatal(err)
 	}
 	for _, path := range []string{"/api/export/run", "/api/migrate/dry-run"} {
-		req := httptest.NewRequest("POST", path+"?project=nope", nil)
+		req := newRequest("POST", path+"?project=nope", nil)
 		rec := httptest.NewRecorder()
 		srv.Handler().ServeHTTP(rec, req)
 		if rec.Code != http.StatusBadRequest {
 			t.Fatalf("%s status %d, want 400", path, rec.Code)
 		}
 	}
-	req := httptest.NewRequest("GET", "/api/job?project=nope", nil)
+	req := newRequest("GET", "/api/job?project=nope", nil)
 	rec := httptest.NewRecorder()
 	srv.Handler().ServeHTTP(rec, req)
 	if rec.Code != http.StatusOK {
@@ -338,7 +343,7 @@ func TestUsersEndpoints(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	req := httptest.NewRequest("GET", "/api/users?project=demo", nil)
+	req := newRequest("GET", "/api/users?project=demo", nil)
 	rec := httptest.NewRecorder()
 	srv.Handler().ServeHTTP(rec, req)
 	if rec.Code != http.StatusOK {
@@ -352,7 +357,7 @@ func TestUsersEndpoints(t *testing.T) {
 		t.Fatalf("expected exists, got %v", list)
 	}
 
-	req = httptest.NewRequest("POST", "/api/users/validate?project=demo", nil)
+	req = newRequest("POST", "/api/users/validate?project=demo", nil)
 	rec = httptest.NewRecorder()
 	srv.Handler().ServeHTTP(rec, req)
 	if rec.Code != http.StatusOK {
@@ -373,7 +378,7 @@ func TestUsersEndpoints(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	req = httptest.NewRequest("GET", "/api/users", nil)
+	req = newRequest("GET", "/api/users", nil)
 	rec = httptest.NewRecorder()
 	missing.Handler().ServeHTTP(rec, req)
 	if rec.Code != http.StatusBadRequest {
@@ -387,7 +392,7 @@ func TestPreflightMissingReport(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	req := httptest.NewRequest("GET", "/api/preflight", nil)
+	req := newRequest("GET", "/api/preflight", nil)
 	rec := httptest.NewRecorder()
 	srv.Handler().ServeHTTP(rec, req)
 	if rec.Code != http.StatusOK {
@@ -415,7 +420,7 @@ func TestPutConnectionKeepsSecretsAndPathsOut(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	req := httptest.NewRequest("PUT", "/api/project/connection?project=demo", strings.NewReader(`{"gitlabProject":"42","tracBaseUrl":"https://trac.local/"}`))
+	req := newRequest("PUT", "/api/project/connection?project=demo", strings.NewReader(`{"gitlabProject":"42","tracBaseUrl":"https://trac.local/"}`))
 	rec := httptest.NewRecorder()
 	srv.Handler().ServeHTTP(rec, req)
 	if rec.Code != http.StatusOK {
@@ -463,7 +468,7 @@ func TestDiscoverRunWritesUsersOnce(t *testing.T) {
 		t.Fatal(err)
 	}
 	run := func() *httptest.ResponseRecorder {
-		req := httptest.NewRequest("POST", "/api/discover/run?project=demo", nil)
+		req := newRequest("POST", "/api/discover/run?project=demo", nil)
 		rec := httptest.NewRecorder()
 		srv.Handler().ServeHTTP(rec, req)
 		return rec
@@ -478,8 +483,11 @@ func TestDiscoverRunWritesUsersOnce(t *testing.T) {
 	if !strings.Contains(string(raw), "jdoe") || !strings.Contains(string(raw), "unresolved") {
 		t.Fatalf("users.yaml = %s", raw)
 	}
-	if rec := run(); rec.Code != http.StatusConflict {
-		t.Fatalf("second discover status %d, want 409", rec.Code)
+	if rec := run(); rec.Code != http.StatusOK || !strings.Contains(rec.Body.String(), `"authors":null`) {
+		t.Fatalf("second discover status %d: %s", rec.Code, rec.Body.String())
+	}
+	if again, _ := os.ReadFile(filepath.Join(dir, "mappings", "users.yaml")); string(again) != string(raw) {
+		t.Fatalf("second discover changed users.yaml: %s", again)
 	}
 }
 
@@ -552,7 +560,7 @@ func TestConnectionTestResultsFollowSettings(t *testing.T) {
 	do := func(method, path, body string) map[string]any {
 		t.Helper()
 		rec := httptest.NewRecorder()
-		srv.Handler().ServeHTTP(rec, httptest.NewRequest(method, path, strings.NewReader(body)))
+		srv.Handler().ServeHTTP(rec, newRequest(method, path, strings.NewReader(body)))
 		if rec.Code != http.StatusOK {
 			t.Fatalf("%s %s: %d %s", method, path, rec.Code, rec.Body.String())
 		}

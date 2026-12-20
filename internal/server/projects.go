@@ -6,6 +6,7 @@ import (
 	"sort"
 	"strings"
 
+	"github.com/bnidev/trac2gitlab/internal/state"
 	"gopkg.in/yaml.v3"
 )
 
@@ -18,6 +19,10 @@ type Project struct {
 	HasExport     bool   `json:"hasExport"`
 	HasPreflight  bool   `json:"hasPreflight"`
 	HasValidation bool   `json:"hasValidation"`
+	// ValidationVerdict is the result in that report: PASS, FAIL, ...
+	ValidationVerdict string `json:"validationVerdict"`
+	// ExportProblem says why the last export is incomplete, "" when it is not.
+	ExportProblem string `json:"exportProblem"`
 }
 
 // ListProjects scans root for directories containing migration.yaml or
@@ -43,13 +48,15 @@ func ListProjects(root string) []Project {
 			}
 		}
 		out = append(out, Project{
-			Name:          name,
-			Dir:           abs,
-			HasConfig:     hasFile(dir, "migration.yaml") || hasFile(dir, "config.yaml"),
-			HasState:      hasFile(dir, "state", "migration.yaml"),
-			HasExport:     hasExport(dir),
-			HasPreflight:  hasFile(dir, "reports", "preflight.md"),
-			HasValidation: hasFile(dir, "reports", "validation.md"),
+			Name:              name,
+			Dir:               abs,
+			HasConfig:         hasFile(dir, "migration.yaml") || hasFile(dir, "config.yaml"),
+			HasState:          hasFile(dir, "state", "migration.yaml"),
+			HasExport:         hasExport(dir),
+			HasPreflight:      hasFile(dir, "reports", "preflight.md"),
+			HasValidation:     hasFile(dir, "reports", "validation.md"),
+			ValidationVerdict: validationVerdict(dir),
+			ExportProblem:     state.ExportProblem(dir),
 		})
 	}
 
@@ -97,6 +104,14 @@ func ResolveProject(root, name string) string {
 		}
 	}
 	return filepath.Join(root, name)
+}
+
+func validationVerdict(dir string) string {
+	raw, err := os.ReadFile(filepath.Join(dir, "reports", "validation.md"))
+	if err != nil {
+		return ""
+	}
+	return parseVerdict(string(raw))
 }
 
 func hasFile(dir string, parts ...string) bool {

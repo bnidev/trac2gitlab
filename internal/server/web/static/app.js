@@ -164,12 +164,17 @@ function stepState(c = app) {
     connect: !!(c.conn.tracBaseUrl && c.conn.gitlabUrl && c.conn.gitlabProject) &&
       (c.tested.trac ?? preflightService("trac", c.preflight)) === true &&
       (c.tested.gitlab ?? preflightService("gitlab", c.preflight)) === true,
-    export: !!p.hasExport || jobDone("export"),
-    identities: !!c.users?.exists && !!c.users?.users?.length && c.users.users.every(u => u.resolved),
+    export: (!!p.hasExport && !p.exportProblem) || jobDone("export"),
+    exportProblem: c.job?.kind === "export" && c.job.status !== "failed" ? "" : p.exportProblem || "",
+    identities: !!c.users?.exists && !!c.users?.users?.length && c.users.users.every(u => u.resolved) && !c.users.newAuthors,
     preflight: pre === "ok" || pre === "warn",
     dryrun: (ran && c.status?.DryRun && c.status.Status === "completed") || jobDone("dry-run") || executed,
     execute: executed || jobDone("execute"),
-    finish: !!p.hasValidation,
+    // The last real run ended with errors, or was cut off.
+    executeProblem: !ran || !c.status || c.status.DryRun || (c.job?.kind === "execute" && c.job.status !== "failed") ? "" :
+      c.status.Status === "failed" ? "Finished with errors" : c.status.Status === "running" && c.job?.status !== "running" ? "Interrupted" : "",
+    finish: !!p.hasValidation && kindOf(p.validationVerdict) !== "fail",
+    finishProblem: p.hasValidation && kindOf(p.validationVerdict) === "fail" && !(c.job?.kind === "validate" && c.job.status !== "failed") ? "Validation failed" : "",
     preflightOk: pre === "ok" || pre === "warn",
     preflightKind: c.preflight?.exists ? pre : "",
     unresolved: (c.users?.users || []).filter(u => !u.resolved).length,
@@ -183,9 +188,13 @@ function stepVisual(st, s, c = app) {
   let risk = s.risk;
   if (s.id === "preflight" && st.preflightKind === "fail") { state = "fail"; risk = "NOT READY"; }
   if (s.id === "preflight" && st.preflightKind === "warn") { state = "warn"; risk = "READY WITH WARNINGS"; }
+  if (s.id === "export" && st.exportProblem) { state = "fail"; risk = "Incomplete"; }
+  if (s.id === "execute" && st.executeProblem) { state = "fail"; risk = st.executeProblem; }
+  if (s.id === "finish" && st.finishProblem) { state = "fail"; risk = st.finishProblem; }
   if (s.id === "connect" && !state) risk = c.conn.tracBaseUrl && c.conn.gitlabUrl && c.conn.gitlabProject ? "Not tested" : "Not configured";
   if (s.id === "connect" && st.connFail) { state = "fail"; risk = "Connection failing"; }
   if (s.id === "identities" && st.unresolved && c.users?.exists) { state = "warn"; risk = st.unresolved + " unresolved"; }
+  if (s.id === "identities" && c.users?.newAuthors) { state = "warn"; risk = c.users.newAuthors + " new"; }
   return {state, risk};
 }
 
@@ -202,7 +211,7 @@ function renderSteps() {
   const nav = $("steps");
   nav.innerHTML = "";
   STEPS.forEach((s, i) => {
-    const locked = (s.id === "execute" && !st.preflightOk) || (s.id === "finish" && !st.execute && !st.finish);
+    const locked = (s.id === "execute" && !st.preflightOk) || (s.id === "finish" && !st.execute && !st.finish && !st.executeProblem);
     const {state, risk} = stepVisual(st, s);
     const isCur = s.id === app.step;
     const b = document.createElement("button");
@@ -281,7 +290,11 @@ async function projectOverview(p) {
   let status = stepVisual(stepState(ctx), STEPS[0], ctx).risk;
   if (stepState(ctx).connect) status = "Connected";
   if (p.hasPreflight) { status = preflight.verdict || "Preflight run"; kind = kind || kindOf(preflight.verdict); }
-  if (p.hasValidation) { status = "Validated"; kind = "ok"; }
+  if (stepState(ctx).executeProblem) { status = "Execute: " + stepState(ctx).executeProblem.toLowerCase(); kind = "fail"; }
+  if (p.hasValidation) {
+    kind = kindOf(p.validationVerdict);
+    status = kind === "fail" ? "Validation failed" : kind === "warn" ? "Validated with warnings" : "Validated";
+  }
   if (job && job.status === "running") { status = titleCase(job.kind) + " running"; kind = "run"; }
   else if (job && job.status === "failed") { status = titleCase(job.kind) + " failed"; kind = "fail"; }
   return {p, conn, step, status, kind};
@@ -296,7 +309,7 @@ async function renderHome() {
   }
   const rows = await Promise.all(app.projects.map(projectOverview));
   const count = k => rows.filter(r => r.kind === k).length;
-  $("homeStats").innerHTML = [[rows.length, rows.length === 1 ? "project" : "projects"], [count("warn") + count("fail"), "need attention"], [count("run"), "running"], [rows.filter(r => r.p.hasValidation).length, "validated"]]
+  $("homeStats").innerHTML = [[rows.length, rows.length === 1 ? "project" : "projects"], [count("warn") + count("fail"), "need attention"], [count("run"), "running"], [rows.filter(r => r.p.hasValidation && kindOf(r.p.validationVerdict) !== "fail").length, "validated"]]
     .map(([n, l]) => "<div><b>" + n + "</b>" + l + "</div>").join("");
   body.innerHTML = rows.map(r => {
     const segs = STEPS.map((s, i) => '<i class="' + (i < r.step ? "done" : i === r.step ? (r.kind || "") : "") + '"></i>').join("");
@@ -345,12 +358,18 @@ const SERVICE_FIELDS = {
 // Secrets are write-only: anything typed is an unsaved change.
 const SERVICE_SECRETS = {trac: ["fTracPass", "fTracHtPass"], gitlab: ["fGitlabToken", "fGitlabHtPass"]};
 
+// htaccess fields only count while their box is ticked: unticking removes the login.
+const GATE_BOX = {fTracHtUser: "tracHtaccess", fTracHtPass: "tracHtaccess", fGitlabHtUser: "gitlabHtaccess", fGitlabHtPass: "gitlabHtaccess"};
+function fieldValue(id) {
+  return GATE_BOX[id] && !$(GATE_BOX[id]).checked ? "" : $(id).value;
+}
+
 function isDirty(kind) {
   if (!app.project) return false;
   for (const [id, key] of Object.entries(SERVICE_FIELDS[kind])) {
-    if ($(id).value.trim() !== (app.conn[key] || "")) return true;
+    if (fieldValue(id).trim() !== (app.conn[key] || "")) return true;
   }
-  return SERVICE_SECRETS[kind].some(id => $(id).value !== "");
+  return SERVICE_SECRETS[kind].some(id => fieldValue(id) !== "");
 }
 
 function anyDirty() { return isDirty("trac") || isDirty("gitlab") || wikiDirty() || usersDirty(); }
@@ -418,7 +437,7 @@ async function loadConnection() {
     $(id).value = "";
     $(id).placeholder = has ? STORED : "Only sent, never shown";
   }
-  $("hTracPass").textContent = body.hasTracPassword ? "Stored in .env" : "Saved to .env";
+  $("hTracPass").textContent = body.hasTracPassword ? "Stored in .env. Clear the username to remove it." : "Saved to .env";
   const src = (body.tracBaseUrl || "").replace(/^https?:\/\//, "");
   $("sSource").textContent = src || "not set";
   $("sSource").title = body.tracBaseUrl || "";
@@ -458,7 +477,7 @@ async function testConnection(kind) {
 
 // The service's fields as typed. Save stores them; Test checks them without storing.
 function servicePayload(kind) {
-  const v = id => $(id).value;
+  const v = fieldValue;
   return kind === "trac" ? {
     tracBaseUrl: v("fTracUrl"), tracRpcPath: v("fTracRpc"), tracUser: v("fTracUser"),
     tracPassword: v("fTracPass"), tracGateUser: v("fTracHtUser"), tracGatePass: v("fTracHtPass"),
@@ -481,6 +500,7 @@ async function saveService(kind) {
       });
       if (!res.ok) throw new Error(await errText(res));
       await loadConnection();
+      await loadPreflight(); // it only counts for the settings it checked
       return true;
     } catch (e) {
       setNote(el, "fail", "Save failed: " + netMessage(e));
@@ -498,6 +518,8 @@ function renderPreflight() {
   $("sPreflight").innerHTML = pre.exists ? pill(pre.verdict || "UNKNOWN", kind) : '<span class="muted">Not run</span>';
   if (!pre.exists) {
     setBanner($("verdict"), "", "Not run yet", "Preflight gates every GitLab write. It needs mappings/users.yaml.");
+  } else if (pre.verdict === "OUTDATED") {
+    setBanner($("verdict"), "warn", "Preflight is out of date", "The connection settings changed since it ran, or it ran outside the wizard. Run it again to unlock Execute.");
   } else {
     const detail = {
       ok: "You can continue to the dry-run.",
@@ -573,12 +595,10 @@ function renderUsers() {
   $("cMapped").textContent = users.length - unresolved.length;
   $("sUsers").textContent = body?.exists ? (users.length - unresolved.length) + " of " + users.length + " mapped" : "No mapping yet";
   syncUsersDirty();
-  // Matching needs a stored token, and Discover only runs while no mapping exists.
-  $("matchEmail").disabled = !app.hasGitlabToken || !!body?.exists;
+  $("matchEmail").disabled = !app.hasGitlabToken; // matching needs a stored token
   if (!app.hasGitlabToken) $("matchEmail").checked = false;
-  else if (!body?.exists && !app.matchTouched) $("matchEmail").checked = true;
-  $("matchEmailLabel").title = !app.hasGitlabToken ? "Save a GitLab token on the Connect step to match by email."
-    : body?.exists ? "Discover only runs while there is no mapping." : "Needs an administrator token: GitLab hides other users' emails from everyone else.";
+  else if (!app.matchTouched) $("matchEmail").checked = true;
+  $("matchEmailLabel").title = !app.hasGitlabToken ? "Save a GitLab token on the Connect step to match by email." : "Needs an administrator token: GitLab hides other users' emails from everyone else.";
   if (!body?.exists) {
     tbody.innerHTML = '<tr><td colspan="3" class="empty">No mappings/users.yaml yet. Run the export, then press <b>Discover authors</b>.</td></tr>';
     return;
@@ -629,7 +649,9 @@ async function loadUsers() {
   else if (!app.users.exists) setBanner($("usersVerdict"), "", "No mapping yet", "Run the export, then Discover authors.");
   else {
     const un = app.users.users.filter(u => !u.resolved).length;
-    if (un) setBanner($("usersVerdict"), "warn", un + " of " + app.users.users.length + " authors unresolved", "Type their GitLab usernames in the table and press Validate, or leave a field empty to keep the “Originally by” footer.");
+    const fresh = app.users.newAuthors;
+    if (fresh) setBanner($("usersVerdict"), "warn", fresh + (fresh === 1 ? " new author" : " new authors") + " in the export", "Press Discover authors to add them. The entries you already have stay as they are.");
+    else if (un) setBanner($("usersVerdict"), "warn", un + " of " + app.users.users.length + " authors unresolved", "Type their GitLab usernames in the table and press Validate, or leave a field empty to keep the “Originally by” footer.");
     else setBanner($("usersVerdict"), "ok", "All " + app.users.users.length + " authors mapped", "Press Validate to confirm they exist in GitLab.");
   }
   renderUsers();
@@ -643,11 +665,16 @@ async function runDiscover() {
       const res = await fetch("/api/discover/run" + q() + (match ? "&matchGitlab=true" : ""), {method: "POST"});
       if (!res.ok) throw new Error(await errText(res));
       const body = await res.json();
+      const existed = !!app.users?.exists, n = (body.authors || []).length;
       await loadUsers();
-      setBanner($("usersVerdict"), "warn", "Wrote mappings/users.yaml",
-        body.authors.length + " authors from " + body.tickets + " tickets and " + body.wiki_pages + " wiki pages" +
+      if (existed) {
+        if (n) setBanner($("usersVerdict"), "warn", "Added " + n + (n === 1 ? " author" : " authors"),
+          (match ? body.email_matched + " matched by email in GitLab, so check those. " : "") + "Type the missing GitLab usernames, then Validate.");
+        else setBanner($("usersVerdict"), "ok", "No new authors", "Everyone in the export is already in the table.");
+      } else setBanner($("usersVerdict"), "warn", "Wrote mappings/users.yaml",
+        n + " authors from " + body.tickets + " tickets and " + body.wiki_pages + " wiki pages" +
         (body.wiki_excluded ? " (" + body.wiki_excluded + " excluded pages skipped)" : "") + ". " +
-        (match ? body.email_matched + " of " + body.authors.length + " matched by email in GitLab, so check those. " : "") + "Type the other GitLab usernames, then Validate.");
+        (match ? body.email_matched + " of " + n + " matched by email in GitLab, so check those. " : "") + "Type the other GitLab usernames, then Validate.");
     } catch (e) {
       setBanner($("usersVerdict"), "fail", "Discover failed", netMessage(e));
     }
@@ -664,7 +691,7 @@ async function validateUsers() {
       const res = await fetch("/api/users/validate" + q(), {method: "POST"});
       if (!res.ok) throw new Error(await errText(res));
       const body = await res.json();
-      if (body.users) app.users = {exists: true, users: body.users};
+      if (body.users) app.users = {...app.users, exists: true, users: body.users};
       renderUsers();
       const el = $("usersVerdict");
       const missing = body.missing || [];
@@ -785,6 +812,7 @@ function startPolling() {
         clearInterval(pollTimer);
         if (app.job?.kind === "validate") await loadValidation();
         await loadProjects();
+        renderSteps();
       }
     } catch { /* keep polling */ }
   }, 2000);
@@ -822,6 +850,7 @@ function renderGate() {
     return '<li class="' + c + '">' + icon(c === "warn" ? "triangle-alert" : ok ? "circle-check" : "circle-x") + esc(t) + "</li>";
   }).join("");
   if (!st.preflightOk) setBanner($("executeBanner"), "fail", "Locked: preflight is " + (app.preflight?.exists ? app.preflight.verdict : "not run"), "Execute unlocks at READY or READY WITH WARNINGS.");
+  else if (st.executeProblem) setBanner($("executeBanner"), "fail", st.executeProblem, st.executeProblem === "Interrupted" ? "Execute again to resume. Finished objects are not created twice." : "See the errors below. Fix the cause and execute again to retry what failed, or continue to Patch & validate.");
   else if (st.execute) setBanner($("executeBanner"), "ok", "Executed", "Continue to Patch & validate.");
   else setBanner($("executeBanner"), "warn", "Ready to execute", "Review the plan, then type the project path to confirm. This writes to GitLab.");
   updateExecuteButton();
@@ -860,7 +889,16 @@ async function runExecute() {
 }
 
 // ---- Patch + validate ----
+function clearPatch() {
+  $("patchShell").textContent = "Press “Generate script” to build the patch for this project.";
+  window.patchShell = null;
+  $("copyPatch").disabled = true;
+  $("patchVerdict").hidden = true;
+}
+
+// The script shown always belongs to the mode shown, so a change removes it.
 function setPatchMode(apply) {
+  if (app.patchApply !== apply) clearPatch();
   app.patchApply = apply;
   $("modeDry").setAttribute("aria-pressed", String(!apply));
   $("modeApply").setAttribute("aria-pressed", String(apply));
@@ -869,12 +907,14 @@ function setPatchMode(apply) {
 
 async function loadPatch() {
   if (!app.project) return;
-  const apply = app.patchApply;
+  const apply = app.patchApply, project = app.project, container = $("patchContainer").value.trim() || "gitlab";
+  const outdated = () => apply !== app.patchApply || project !== app.project || container !== ($("patchContainer").value.trim() || "gitlab");
   await busy($("loadPatch"), "Generating…", async () => {
     try {
-      const res = await fetch("/api/patch" + q() + "&apply=" + (apply ? "true" : "false") + "&container=" + encodeURIComponent($("patchContainer").value.trim() || "gitlab"));
+      const res = await fetch("/api/patch" + q() + "&apply=" + (apply ? "true" : "false") + "&container=" + encodeURIComponent(container));
       if (!res.ok) throw new Error(await errText(res));
       const body = await res.json();
+      if (outdated()) return;
       if (body.shell) {
         $("patchShell").textContent = body.shell;
         window.patchShell = body.shell;
@@ -885,6 +925,7 @@ async function loadPatch() {
       setNote($("patchVerdict"), apply ? "fail" : un.length ? "warn" : "ok",
         body.rows + " rows. " + mode + (un.length ? " " + un.length + " unresolved skipped: " + un.join(", ") + "." : ""));
     } catch (e) {
+      if (outdated()) return;
       $("patchShell").textContent = "No script generated. See the error below.";
       window.patchShell = null;
       $("copyPatch").disabled = true;
@@ -1048,8 +1089,7 @@ async function select(name, step) {
   for (const id of ["tracTest", "gitlabTest", "executeVerdict", "patchVerdict", "valVerdict"]) $(id).hidden = true;
   setBanner($("exportVerdict"), "", "No export job in this session", "Run the export after the Trac connection tests green.");
   setBanner($("jobStatus"), "", "No dry-run job in this session", "Run it after preflight to see what Execute will create.");
-  $("patchShell").textContent = "Press “Generate script” to build the patch for this project.";
-  $("copyPatch").disabled = true;
+  clearPatch();
   $("patchReviewed").checked = false;
   setPatchMode(false);
   setChips();
@@ -1057,6 +1097,10 @@ async function select(name, step) {
     await Promise.all([loadConnection(), loadPreflight(), loadUsers(), refreshStatus(), loadValidation(), loadWiki(), loadExportCounts()]);
     const running = !(await pollJob());
     if (running) startPolling();
+    const problem = stepState().exportProblem;
+    if (problem && !(app.job && app.job.kind === "export")) {
+      setBanner($("exportVerdict"), "fail", "The last export is incomplete", "What is missing will not be migrated. Run the export again. " + problem);
+    }
     if (stepState().export && !(app.job && app.job.kind === "export")) {
       setBanner($("exportVerdict"), "ok", "Exported to projects/" + name + "/data/",
         "Next, map the authors on the Identities step. Run the export again only to refresh the data.");
@@ -1088,7 +1132,7 @@ document.addEventListener("DOMContentLoaded", async () => {
   $("testTrac").addEventListener("click", () => testConnection("trac"));
   $("testGitlab").addEventListener("click", () => testConnection("gitlab"));
   for (const [box, fields] of [["tracHtaccess", "tracHtaccessFields"], ["gitlabHtaccess", "gitlabHtaccessFields"]]) {
-    $(box).addEventListener("change", e => { $(fields).hidden = !e.target.checked; });
+    $(box).addEventListener("change", e => { $(fields).hidden = !e.target.checked; setChips(); });
   }
   document.querySelectorAll("[data-goto]").forEach(b => b.addEventListener("click", () => showStep(b.dataset.goto)));
   $("runPreflight").addEventListener("click", runPreflight);
@@ -1129,6 +1173,7 @@ document.addEventListener("DOMContentLoaded", async () => {
   $("modeDry").addEventListener("click", () => setPatchMode(false));
   $("modeApply").addEventListener("click", () => setPatchMode(true));
   $("patchReviewed").addEventListener("change", e => { if (!e.target.checked) setPatchMode(false); else $("modeApply").disabled = false; });
+  $("patchContainer").addEventListener("input", clearPatch);
   $("loadPatch").addEventListener("click", loadPatch);
   $("copyPatch").addEventListener("click", async () => {
     if (!window.patchShell) return;

@@ -49,7 +49,7 @@ func newWikiProject(t *testing.T, exportOptions string) (*Server, string) {
 
 func serve(t *testing.T, srv *Server, method, url, body string) (int, map[string]any) {
 	t.Helper()
-	req := httptest.NewRequest(method, url, strings.NewReader(body))
+	req := newRequest(method, url, strings.NewReader(body))
 	rec := httptest.NewRecorder()
 	srv.Handler().ServeHTTP(rec, req)
 	var out map[string]any

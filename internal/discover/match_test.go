@@ -114,7 +114,7 @@ func TestWriteUsersWritesMatchesAsResolvedEntries(t *testing.T) {
 		t.Fatal(err)
 	}
 	path := filepath.Join(t.TempDir(), "mappings", "users.yaml")
-	if err := WriteUsers(path, r); err != nil {
+	if _, err := WriteUsers(path, r); err != nil {
 		t.Fatal(err)
 	}
 	raw, err := os.ReadFile(path)

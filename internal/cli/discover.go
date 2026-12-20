@@ -37,15 +37,16 @@ func discoverCmd(ctx *app.AppContext) *cobra.Command {
 				if !filepath.IsAbs(path) {
 					path = filepath.Join(ctx.Config.ProjectDir, path)
 				}
-				if err := discover.WriteUsers(path, result); err != nil {
+				added, err := discover.WriteUsers(path, result)
+				if err != nil {
 					return err
 				}
-				fmt.Printf("wrote %s\n", path)
+				fmt.Printf("added %d authors to %s\n", len(added), path)
 			}
 			return nil
 		},
 	}
 	cmd.Flags().BoolVar(&matchGitLab, "match-gitlab", false, "propose GitLab users for authors whose email exactly matches a GitLab account (needs an administrator token)")
-	cmd.Flags().StringVar(&writeUsers, "write-users", "", "write a users.yaml skeleton (relative to the project dir)")
+	cmd.Flags().StringVar(&writeUsers, "write-users", "", "write a users.yaml skeleton, or add new authors to an existing one (relative to the project dir)")
 	return cmd
 }

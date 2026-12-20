@@ -7,7 +7,10 @@ import (
 	"time"
 
 	"github.com/bnidev/trac2gitlab/internal/config"
+	"github.com/bnidev/trac2gitlab/internal/discover"
 	"github.com/bnidev/trac2gitlab/internal/identity"
+	"github.com/bnidev/trac2gitlab/internal/importer"
+	"github.com/bnidev/trac2gitlab/internal/state"
 	"github.com/bnidev/trac2gitlab/pkg/gitlab"
 	"github.com/bnidev/trac2gitlab/pkg/trac"
 )
@@ -20,10 +23,16 @@ type Report struct {
 	Blocked      bool
 	Role         string
 	TargetIssues int
-	Unresolved   int
-	Errors       []string
-	Warnings     []string
+	// TargetConflict says what in the target a run would overwrite.
+	TargetConflict string
+	Unresolved     int
+	Errors         []string
+	Warnings       []string
+	// Notices are the warnings about the export, also shown as rows in the wizard.
+	Notices []Notice
 }
+
+type Notice struct{ Name, Detail string }
 
 func (r *Report) fail(format string, args ...any) {
 	r.Errors = append(r.Errors, fmt.Sprintf(format, args...))
@@ -31,6 +40,11 @@ func (r *Report) fail(format string, args ...any) {
 
 func (r *Report) warn(format string, args ...any) {
 	r.Warnings = append(r.Warnings, fmt.Sprintf(format, args...))
+}
+
+func (r *Report) notice(name, format string, args ...any) {
+	r.warn(format, args...)
+	r.Notices = append(r.Notices, Notice{name, fmt.Sprintf(format, args...)})
 }
 
 func (r *Report) evaluate() {
@@ -85,6 +99,10 @@ func Run(cfg *config.Config) *Report {
 				if report.TargetIssues > 0 {
 					report.warn("target project already has issues; exact Trac-to-GitLab IID parity requires a fresh empty project")
 				}
+				if _, err := importer.CheckTarget(client, cfg, project.ID, issues); err != nil {
+					report.TargetConflict = err.Error()
+					report.fail("%v", err)
+				}
 			}
 		}
 	}
@@ -97,10 +115,40 @@ func Run(cfg *config.Config) *Report {
 		if report.Unresolved > 0 {
 			report.warn("%d unresolved identities; their content gets an explicit footer", report.Unresolved)
 		}
+		if result, err := discover.Run(cfg); err != nil {
+			report.notice("New authors", "could not compare the authors with the export: %v", err)
+		} else if missing := discover.Unlisted(result, users); len(missing) > 0 {
+			names := make([]string, 0, len(missing))
+			for _, author := range missing {
+				names = append(names, author.Name)
+			}
+			report.notice("New authors", "not in mappings/users.yaml (%d): %s. Their content gets an explicit footer; run Discover authors again to add them", len(names), firstTen(names))
+		}
+	}
+
+	if long, err := importer.LongTitles(cfg); err != nil {
+		report.notice("Ticket titles", "could not check the ticket titles: %v", err)
+	} else if len(long) > 0 {
+		names := make([]string, 0, len(long))
+		for _, id := range long {
+			names = append(names, fmt.Sprintf("#%d", id))
+		}
+		report.notice("Ticket titles", "longer than the 255 characters GitLab allows (%d): %s. They get shortened, and the full title goes into the description", len(names), firstTen(names))
+	}
+
+	if problem := state.ExportProblem(cfg.ProjectDir); problem != "" {
+		report.notice("Export", "the last Trac export is incomplete, and what is missing will not be migrated: %s", problem)
 	}
 
 	report.evaluate()
 	return report
+}
+
+func firstTen(names []string) string {
+	if len(names) <= 10 {
+		return strings.Join(names, ", ")
+	}
+	return fmt.Sprintf("%s and %d more", strings.Join(names[:10], ", "), len(names)-10)
 }
 
 func checkGitLabRole(report *Report, client *gitlab.Client, projectID any) {

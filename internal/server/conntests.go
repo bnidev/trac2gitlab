@@ -113,13 +113,23 @@ func overlayForm(r *http.Request, cfg *config.Config, kind string) (bool, error)
 			changed = true
 		}
 	}
+	// The same rule as saving: an empty username removes the login.
+	login := func(user, pass *string, newUser *string, newPass string) {
+		if newUser != nil {
+			if v := strings.TrimSpace(*newUser); v != *user {
+				*user, changed = v, true
+			}
+			if *user == "" && *pass != "" {
+				*pass, changed = "", true
+			}
+		}
+		set(pass, newPass)
+	}
 	if kind == "trac" {
 		set(&cfg.Trac.BaseURL, strings.TrimRight(strings.TrimSpace(f.TracBaseURL), "/"))
 		set(&cfg.Trac.RPCPath, strings.TrimSpace(f.TracRPCPath))
-		set(&cfg.Trac.Username, f.TracUser)
-		set(&cfg.Trac.Password, f.TracPassword)
-		set(&cfg.Trac.HtaccessUser, f.TracGateUser)
-		set(&cfg.Trac.HtaccessPass, f.TracGatePass)
+		login(&cfg.Trac.Username, &cfg.Trac.Password, f.TracUser, f.TracPassword)
+		login(&cfg.Trac.HtaccessUser, &cfg.Trac.HtaccessPass, f.TracGateUser, f.TracGatePass)
 		return changed, nil
 	}
 	url := strings.TrimSpace(f.GitLabURL)
@@ -128,8 +138,7 @@ func overlayForm(r *http.Request, cfg *config.Config, kind string) (bool, error)
 	}
 	set(&cfg.GitLab.BaseURL, strings.TrimRight(url, "/"))
 	set(&cfg.GitLab.Token, f.GitLabToken)
-	set(&cfg.GitLab.HtaccessUser, f.GitlabGateUser)
-	set(&cfg.GitLab.HtaccessPass, f.GitlabGatePass)
+	login(&cfg.GitLab.HtaccessUser, &cfg.GitLab.HtaccessPass, f.GitlabGateUser, f.GitlabGatePass)
 	if proj := strings.TrimSpace(f.GitLabProj); proj != "" {
 		if id, err := strconv.Atoi(proj); err == nil {
 			if id != cfg.GitLab.ProjectID {

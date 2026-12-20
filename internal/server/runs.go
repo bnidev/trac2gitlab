@@ -100,7 +100,12 @@ func (s *Server) handleExecute(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, err.Error(), http.StatusBadRequest)
 		return
 	}
-	if verdict := cachedVerdict(dir); verdict != "READY" && verdict != "READY WITH WARNINGS" {
+	result, current := currentPreflight(&cfg)
+	if result.Verdict != "" && !current {
+		http.Error(w, "the connection settings changed since the last preflight; run preflight again", http.StatusConflict)
+		return
+	}
+	if verdict := result.Verdict; verdict != "READY" && verdict != "READY WITH WARNINGS" {
 		http.Error(w, "preflight verdict is "+quoted(verdict)+"; run preflight until READY or READY WITH WARNINGS first", http.StatusConflict)
 		return
 	}
@@ -126,20 +131,6 @@ func (s *Server) handleJob(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	writeJSON(w, job)
-}
-
-// cachedVerdict returns the verdict from the last live preflight run, or ""
-// when preflight never ran in the wizard.
-func cachedVerdict(dir string) string {
-	raw, err := os.ReadFile(filepath.Join(dir, "reports", "preflight.json"))
-	if err != nil {
-		return ""
-	}
-	var result PreflightResult
-	if err := json.Unmarshal(raw, &result); err != nil {
-		return ""
-	}
-	return result.Verdict
 }
 
 func quoted(s string) string {

@@ -115,7 +115,7 @@ func TestDiscoverRunMatchFailuresWriteNothing(t *testing.T) {
 				gitlab = "gitlab:\n  base_url: " + gl.URL + "\n  project: g/p\n"
 			}
 			srv, dir := newDiscoverProject(t, gitlab, tc.env)
-			req := httptest.NewRequest("POST", "/api/discover/run?project=demo&matchGitlab=true", nil)
+			req := newRequest("POST", "/api/discover/run?project=demo&matchGitlab=true", nil)
 			rec := httptest.NewRecorder()
 			srv.Handler().ServeHTTP(rec, req)
 			if rec.Code != http.StatusBadRequest {

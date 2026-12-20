@@ -63,7 +63,17 @@ func (s *Server) handleUsers(w http.ResponseWriter, r *http.Request) {
 		writeJSON(w, map[string]any{"exists": true, "path": "mappings/users.yaml", "error": err.Error()})
 		return
 	}
-	writeJSON(w, map[string]any{"exists": true, "path": "mappings/users.yaml", "users": toRows(mapping)})
+	writeJSON(w, map[string]any{"exists": true, "path": "mappings/users.yaml", "users": toRows(mapping), "newAuthors": newAuthors(&cfg, mapping)})
+}
+
+// newAuthors counts exported authors that users.yaml does not list, which
+// happens when a later export brings new ones.
+func newAuthors(cfg *config.Config, mapping *identity.Mapping) int {
+	result, err := discover.Run(cfg)
+	if err != nil {
+		return 0 // nothing exported yet, or the Export step already says why
+	}
+	return len(discover.Unlisted(result, mapping))
 }
 
 // handleUsersValidate mirrors `users validate`, including --check-gitlab when
@@ -345,17 +355,14 @@ func toRows(m *identity.Mapping) []UserRow {
 }
 
 // handleDiscoverRun mirrors `discover --write-users mappings/users.yaml`:
-// it reads only the local export (and asks GitLab only with matchGitlab=true) and writes a users.yaml skeleton. An
-// existing users.yaml is never overwritten; the user edits it instead.
+// it reads only the local export (and asks GitLab only with matchGitlab=true) and
+// writes a users.yaml skeleton, or adds the missing authors to an existing one.
+// The answer lists only the authors it added.
 func (s *Server) handleDiscoverRun(w http.ResponseWriter, r *http.Request) {
 	dir := ResolveProject(s.Root, r.URL.Query().Get("project"))
 	cfg, err := config.LoadProject(dir)
 	if err != nil {
 		http.Error(w, err.Error(), http.StatusBadRequest)
-		return
-	}
-	if _, err := os.Stat(cfg.ImportOptions.UsersFile); err == nil {
-		http.Error(w, "mappings/users.yaml already exists; edit it instead of regenerating", http.StatusConflict)
 		return
 	}
 	s.log(r, "discover", "projectDir", dir)
@@ -372,9 +379,16 @@ func (s *Server) handleDiscoverRun(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 	}
-	if err := discover.WriteUsers(cfg.ImportOptions.UsersFile, result); err != nil {
+	added, err := discover.WriteUsers(cfg.ImportOptions.UsersFile, result)
+	if err != nil {
 		http.Error(w, err.Error(), http.StatusInternalServerError)
 		return
+	}
+	result.Authors, result.EmailMatched = added, 0
+	for _, author := range added {
+		if author.GitLab != "" {
+			result.EmailMatched++
+		}
 	}
 	writeJSON(w, result)
 }
