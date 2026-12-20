@@ -724,9 +724,9 @@ function sortedPhases(phases) {
   });
 }
 
-// The phase table of one run; footer says where it came from.
-function phaseTable(phases, footer) {
-  return '<table class="table"><thead><tr><th>Phase</th><th class="num">Total</th><th class="num">Done</th><th class="num">Skipped</th><th class="num">Failed</th><th class="w-status">Status</th></tr></thead><tbody>' +
+// The phase table of one run: title names the run, footer says where it came from.
+function phaseTable(phases, title, footer) {
+  return '<div class="table-title">' + esc(title) + '</div><table class="table"><thead><tr><th>Phase</th><th class="num">Total</th><th class="num">Done</th><th class="num">Skipped</th><th class="num">Failed</th><th class="w-status">Status</th></tr></thead><tbody>' +
     sortedPhases(phases).map(n => {
       const p = phases[n];
       const k = p.Failed > 0 || p.Status === "failed" ? "fail" : p.Status === "completed" ? "ok" : p.Status === "running" ? "run" : "";
@@ -741,13 +741,13 @@ function renderPlan() {
   const phases = app.status?.Phases || {};
   const names = sortedPhases(phases);
   const mode = app.status?.DryRun ? "dry-run" : "execute";
-  const html = names.length ? phaseTable(phases, "From the last " + mode + " in state/migration.yaml")
+  const html = names.length ? phaseTable(phases, mode === "dry-run" ? "Last dry-run: the plan, nothing written" : "Last execute: written to GitLab", "From the last " + mode + " in state/migration.yaml")
     : '<div class="empty">No plan yet. <button class="btn link" type="button" data-goto-dry>Go to dry-run' + icon("arrow-right") + "</button></div>";
   // A newer dry-run sits on top of the last real run: show that run's result too.
   const last = app.status?.DryRun ? app.status.LastExecute : null;
   const lastEl = $("lastExecute");
   lastEl.hidden = !Object.keys(last?.Phases || {}).length;
-  lastEl.innerHTML = lastEl.hidden ? "" : phaseTable(last.Phases, "From the last execute" + (last.FinishedAt ? ", finished " + esc(ago(last.FinishedAt)) : "") + " in state/migration.yaml");
+  lastEl.innerHTML = lastEl.hidden ? "" : phaseTable(last.Phases, "Last execute: written to GitLab", "From the last execute" + (last.FinishedAt ? ", finished " + esc(ago(last.FinishedAt)) : "") + " in state/migration.yaml");
   document.querySelectorAll("[data-plan]").forEach(el => { el.innerHTML = html; });
   document.querySelectorAll("[data-goto-dry]").forEach(b => b.addEventListener("click", () => showStep("dryrun")));
   $("sCounts").innerHTML = names.length ? names.map(n => '<div class="stat"><span>' + esc(titleCase(n)) + '</span><b>' + (phases[n].Total || 0).toLocaleString() + "</b></div>").join("")

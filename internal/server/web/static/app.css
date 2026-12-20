@@ -143,6 +143,7 @@ h2{font-size:16px;font-weight:600;margin:0}
 .grid2{display:grid;grid-template-columns:1fr 1fr;gap:16px}
 .field{display:flex;flex-direction:column;gap:6px;font-size:13px;font-weight:500}
 .field .help{font-size:12px;font-weight:400;color:var(--ink3)}
+.table-title{padding:12px 20px;font-weight:600;font-size:13px;border-bottom:1px solid var(--line)}
 .input{height:36px;width:100%;padding:0 12px;border:1px solid var(--line-strong);border-radius:var(--r-sm);
   background:var(--surface);font:14px var(--mono);color:var(--ink);transition:border-color .15s,box-shadow .15s}
 .input::placeholder{color:#7A889A;font-family:var(--sans)}
