@@ -1,6 +1,9 @@
 package config
 
-import "testing"
+import (
+	"strings"
+	"testing"
+)
 
 func TestWikiExcluded(t *testing.T) {
 	opts := ExportOptions{
@@ -31,5 +34,28 @@ func TestWikiExcluded(t *testing.T) {
 func TestWikiExcludedEmptyConfigExcludesNothing(t *testing.T) {
 	if (ExportOptions{}).WikiExcluded("TracGuide", "trac") {
 		t.Fatal("empty config must not exclude any page")
+	}
+}
+
+func TestWikiPatternError(t *testing.T) {
+	cases := []struct {
+		pattern string
+		valid   bool
+	}{
+		{"Trac*", true},
+		{"SandBox", true},
+		{"Page?", true},
+		{"[A-Z]*", true},
+		{"[abc", false},
+		{"Trac\\", false},
+	}
+	for _, tc := range cases {
+		err := WikiPatternError(tc.pattern)
+		if (err == nil) != tc.valid {
+			t.Errorf("WikiPatternError(%q) = %v, want valid=%v", tc.pattern, err, tc.valid)
+		}
+		if err != nil && !strings.Contains(err.Error(), tc.pattern) {
+			t.Errorf("error for %q must name the pattern, got %q", tc.pattern, err)
+		}
 	}
 }

@@ -215,9 +215,81 @@ func TestWikiPreviewAppliesDraftWithoutWriting(t *testing.T) {
 	if saved["excluded"] != float64(0) {
 		t.Fatalf("saved rules must be unchanged by a preview, got %v", saved["excluded"])
 	}
+}
 
-	code, _ = serve(t, srv, "POST", "/api/wiki/preview?project=demo", `{"exclude":["[bad"],"excludeAuthors":[]}`)
-	if code != http.StatusBadRequest {
-		t.Fatalf("invalid draft glob must be a 400, got %d", code)
+func TestWikiPatternCheck(t *testing.T) {
+	srv, _ := newWikiProject(t, "")
+	cases := []struct {
+		body  string
+		valid bool
+	}{
+		{`{"pattern":"Trac*"}`, true},
+		{`{"pattern":"[abc"}`, false},
+		{`{"pattern":"Trac\\"}`, false},
+	}
+	for _, tc := range cases {
+		code, body := serve(t, srv, "POST", "/api/wiki/pattern", tc.body)
+		if code != http.StatusOK {
+			t.Fatalf("%s: status %d", tc.body, code)
+		}
+		if body["ok"] != tc.valid {
+			t.Errorf("%s: ok = %v, want %v", tc.body, body["ok"], tc.valid)
+		}
+		if !tc.valid && body["error"] == "" {
+			t.Errorf("%s: a refused pattern needs a message", tc.body)
+		}
+	}
+}
+
+// A bad pattern already saved in migration.yaml must not lock the panel:
+// summary and preview still answer, and name the bad pattern so the user can
+// remove it.
+func TestWikiSavedBadPatternKeepsPanelUsable(t *testing.T) {
+	srv, dir := newWikiProject(t, "export_options:\n  wiki_exclude: [\"[abc\", \"Sand*\"]\n")
+	writeWikiVersion(t, dir, "SandBox", "bob", "2023-04-01T08:00:00Z", 1)
+	writeWikiVersion(t, dir, "notes", "alice", "2023-03-30T08:00:00Z", 1)
+
+	invalid := func(body map[string]any) []string {
+		var out []string
+		for _, v := range body["invalidExclude"].([]any) {
+			row := v.(map[string]any)
+			if row["error"] == "" {
+				t.Errorf("invalid row without a message: %v", row)
+			}
+			out = append(out, row["pattern"].(string))
+		}
+		return out
+	}
+
+	code, body := serve(t, srv, "GET", "/api/wiki?project=demo", "")
+	if code != http.StatusOK {
+		t.Fatalf("GET status %d", code)
+	}
+	if got := invalid(body); len(got) != 1 || got[0] != "[abc" {
+		t.Fatalf("GET invalidExclude = %v, want [[abc]", got)
+	}
+	if body["excluded"] != float64(1) {
+		t.Errorf("valid patterns still apply, got excluded=%v", body["excluded"])
+	}
+
+	code, body = serve(t, srv, "POST", "/api/wiki/preview?project=demo", `{"exclude":["[abc","Sand*"],"excludeAuthors":["alice"]}`)
+	if code != http.StatusOK {
+		t.Fatalf("preview with a saved bad pattern must still answer, got %d", code)
+	}
+	if body["excluded"] != float64(2) {
+		t.Errorf("preview must apply the other rules, got excluded=%v", body["excluded"])
+	}
+	if got := invalid(body); len(got) != 1 || got[0] != "[abc" {
+		t.Errorf("preview invalidExclude = %v, want [[abc]", got)
+	}
+}
+
+func TestPutWikiExclusionsNamesBadPattern(t *testing.T) {
+	srv, _ := newWikiProject(t, "")
+	req := newRequest("PUT", "/api/wiki/exclusions?project=demo", strings.NewReader(`{"exclude":["Trac*","[abc"],"excludeAuthors":[]}`))
+	rec := httptest.NewRecorder()
+	srv.Handler().ServeHTTP(rec, req)
+	if rec.Code != http.StatusBadRequest || !strings.Contains(rec.Body.String(), "[abc") {
+		t.Fatalf("PUT must be a 400 naming the pattern, got %d %q", rec.Code, rec.Body.String())
 	}
 }

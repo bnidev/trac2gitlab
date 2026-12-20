@@ -122,6 +122,16 @@ func (o ExportOptions) WikiExclusionReason(name, author string) string {
 	return ""
 }
 
+// WikiPatternError reports why pattern is not a valid wiki_exclude glob, or
+// nil. It uses path.Match, the matcher WikiExclusionReason applies, where an
+// invalid pattern silently matches nothing.
+func WikiPatternError(pattern string) error {
+	if _, err := path.Match(pattern, ""); err != nil {
+		return fmt.Errorf("%q is not a valid pattern: close every [ with ] and do not end with a backslash", pattern)
+	}
+	return nil
+}
+
 // WikiAuthorExcluded reports whether author is listed in wiki_exclude_authors.
 func (o ExportOptions) WikiAuthorExcluded(author string) bool {
 	for _, exclude := range o.WikiExcludeAuthors {
