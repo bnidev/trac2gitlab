@@ -4,7 +4,6 @@ This tutorial takes you from an empty project directory to a validated dry-run.
 
 ## Requirements
 
-- Go 1.24 or later
 - A Trac instance with the XML-RPC plugin enabled
 - A GitLab project and a personal access token with `api` scope
 - For historical authors: a GitLab admin or project Owner token, and shell
@@ -13,7 +12,20 @@ This tutorial takes you from an empty project directory to a validated dry-run.
 Use a **fresh, empty** GitLab project. GitLab issue IIDs are sequential and
 never reused; pre-existing issues break 1:1 Trac-to-GitLab ID parity.
 
-## Build
+## Install
+
+Download the archive for your Linux machine (`amd64` for Intel and AMD,
+`arm64` for ARM) from the
+[latest release](https://github.com/bnidev/trac2gitlab/releases/latest), check
+it against `checksums.txt`, and unpack it:
+
+```bash
+sha256sum --check --ignore-missing checksums.txt
+tar -xzf trac2gitlab_*_linux_amd64.tar.gz
+./trac2gitlab version
+```
+
+To build from source instead, you need Go 1.24 or later:
 
 ```bash
 git clone https://github.com/bnidev/trac2gitlab.git

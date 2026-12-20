@@ -1,4 +1,24 @@
-# Trac2GitLab
+---
+layout: home
+hero:
+  name: trac2gitlab
+  text: Move a Trac project to GitLab
+  tagline: Tickets, comments, attachments and wiki pages, with their original dates and authors.
+  actions:
+    - theme: brand
+      text: Get started
+      link: /getting-started
+    - theme: alt
+      text: Download
+      link: https://github.com/bnidev/trac2gitlab/releases/latest
+features:
+  - title: History kept
+    details: Original creation and close dates, and the original authors after one patch step on the GitLab host.
+  - title: Safe to rerun
+    details: Every step records its progress. A rerun picks up where it stopped and never duplicates or overwrites content it did not create.
+  - title: Checked before and after
+    details: A read-only preflight before anything is written, and a validation that compares GitLab with the Trac export.
+---
 
 Migrate Trac tickets, comments, attachments, and wiki pages into a GitLab
 project while preserving historical timestamps and, with one server-side patch

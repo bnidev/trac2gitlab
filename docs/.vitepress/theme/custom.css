@@ -1,0 +1,4 @@
+/* Space between the feature cards and the text of the home page. */
+.VPHome .vp-doc {
+  margin-top: 48px;
+}

@@ -50,6 +50,18 @@ the project directory. Secrets come from `.env` or the environment only.
 
 ## Documentation
 
+The pages in `docs/` are also published as a website with
+[VitePress](https://vitepress.dev) on every push to `main`. To preview it
+locally (needs Node.js):
+
+```bash
+cd docs
+npm install
+npm run dev
+```
+
+New pages need an entry in the sidebar in `docs/.vitepress/config.mts`.
+
 - `docs/` is the public user documentation.
 - The agent-driven workflow is documented separately from these user pages.
 - Keep user docs free of agent-only orchestration details.

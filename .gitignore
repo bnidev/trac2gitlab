@@ -51,3 +51,8 @@ mappings/users.yaml
 # Release and build output
 /dist/
 /build/
+
+# Docs site
+docs/node_modules/
+docs/.vitepress/dist/
+docs/.vitepress/cache/
