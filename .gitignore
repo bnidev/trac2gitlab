@@ -47,3 +47,7 @@ config.yaml
 
 # Identity mapping (contains personal data)
 mappings/users.yaml
+
+# Release and build output
+/dist/
+/build/

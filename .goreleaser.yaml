@@ -1,0 +1,26 @@
+# Builds the release downloads. release-please creates the tag, the GitHub
+# release and its notes; GoReleaser only adds the files to that release.
+version: 2
+
+builds:
+  - main: ./cmd/trac2gitlab
+    env:
+      - CGO_ENABLED=0
+    goos: [linux]
+    goarch: [amd64, arm64]
+    flags: [-trimpath]
+    ldflags:
+      - -s -w -X github.com/bnidev/trac2gitlab/internal/app.AppVersion={{ .Version }}
+
+archives:
+  - formats: [tar.gz]
+    files: [LICENSE, README.md, CHANGELOG.md]
+
+checksum:
+  name_template: checksums.txt
+
+changelog:
+  disable: true
+
+release:
+  mode: keep-existing
