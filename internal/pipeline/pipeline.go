@@ -146,11 +146,13 @@ func Migrate(cfg *config.Config, progress Progress) (*state.Migration, error) {
 	}
 
 	statePath := filepath.Join(cfg.ProjectDir, "state", "migration.yaml")
-	run, err := state.Load(statePath)
+	saved, err := state.Load(statePath)
 	if err != nil {
 		return nil, err
 	}
-	run.DryRun = cfg.DryRun
+	// A dry-run keeps the last real run alongside it; a real run continues
+	// only from the last real run.
+	run := state.Begin(saved, cfg.DryRun)
 	run.Status = state.StatusRunning
 	if err := run.Save(statePath); err != nil {
 		return nil, err

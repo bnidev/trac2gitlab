@@ -52,6 +52,20 @@ func printStatus(projectDir string, run *state.Migration) {
 		fmt.Printf("Finished: %s\n", run.FinishedAt.UTC().Format("2006-01-02 15:04:05Z"))
 	}
 
+	printPhases(run)
+	if last := run.LastExecute; run.DryRun && last != nil {
+		fmt.Printf("Last execute: %s", last.Status)
+		if last.FinishedAt != nil {
+			fmt.Printf(", finished %s", last.FinishedAt.UTC().Format("2006-01-02 15:04:05Z"))
+		}
+		fmt.Println()
+		printPhases(last)
+	}
+
+	fmt.Printf("Next:     %s\n", nextStep(projectDir, run))
+}
+
+func printPhases(run *state.Migration) {
 	names := make([]string, 0, len(run.Phases))
 	seen := make(map[string]bool)
 	for _, name := range phaseOrder {
@@ -86,8 +100,6 @@ func printStatus(projectDir string, run *state.Migration) {
 			}
 		}
 	}
-
-	fmt.Printf("Next:     %s\n", nextStep(projectDir, run))
 }
 
 func mode(dryRun bool) string {
@@ -108,7 +120,15 @@ func nextStep(projectDir string, run *state.Migration) string {
 		return "run trac2gitlab preflight, export, and migrate --dry-run"
 	}
 	if run.DryRun {
-		return "review the plan, then rerun migrate --execute"
+		last := run.LastExecute
+		switch {
+		case last == nil:
+			return "review the plan, then rerun migrate --execute"
+		case last.Status == state.StatusRunning:
+			return "the last execute was interrupted; rerun migrate --execute to resume"
+		case last.Status == state.StatusFailed:
+			return "the last execute had errors; rerun migrate --execute (resumes completed objects)"
+		}
 	}
 	if fileExists(filepath.Join(projectDir, "reports", "validation.md")) {
 		return "review reports/validation.md"

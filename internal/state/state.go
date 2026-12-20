@@ -32,6 +32,10 @@ type Migration struct {
 	StartedAt  time.Time         `yaml:"started_at"`
 	FinishedAt *time.Time        `yaml:"finished_at,omitempty"`
 	Phases     map[string]*Phase `yaml:"phases,omitempty"`
+	// LastExecute keeps the last real run while the fields above hold a newer
+	// dry-run, so a preview never hides what was written to GitLab. It is nil
+	// when the fields above are the last real run themselves.
+	LastExecute *Migration `yaml:"last_execute,omitempty" json:",omitempty"`
 }
 
 func New(dryRun bool) *Migration {
@@ -41,6 +45,47 @@ func New(dryRun bool) *Migration {
 		StartedAt: time.Now().UTC(),
 		Phases:    make(map[string]*Phase),
 	}
+}
+
+// LastExecuteRun returns the last real (non-dry-run) run, or nil when there
+// has been none.
+func (m *Migration) LastExecuteRun() *Migration {
+	if m.DryRun {
+		return m.LastExecute
+	}
+	if m.Status == StatusPending && len(m.Phases) == 0 {
+		return nil
+	}
+	return m
+}
+
+// Begin returns the record for a new run, started from the saved state.
+// A dry-run starts fresh and carries the last real run along as LastExecute.
+// A real run continues the last real run's record, so a dry-run's counts never
+// count as real progress.
+func Begin(saved *Migration, dryRun bool) *Migration {
+	last := saved.LastExecuteRun()
+	if dryRun {
+		run := New(true)
+		if last != nil {
+			copied := *last
+			copied.LastExecute = nil
+			run.LastExecute = &copied
+		}
+		return run
+	}
+	if last == nil {
+		run := New(false)
+		run.Status = StatusRunning
+		return run
+	}
+	run := *last
+	run.LastExecute = nil
+	run.Status = StatusRunning
+	if run.Phases == nil {
+		run.Phases = make(map[string]*Phase)
+	}
+	return &run
 }
 
 func Load(path string) (*Migration, error) {
