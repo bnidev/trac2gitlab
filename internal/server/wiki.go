@@ -3,9 +3,7 @@ package server
 import (
 	"encoding/json"
 	"errors"
-	"fmt"
 	"net/http"
-	"path"
 	"path/filepath"
 	"sort"
 	"strings"
@@ -51,7 +49,9 @@ func (s *Server) handleWiki(w http.ResponseWriter, r *http.Request) {
 
 // handleWikiPreview answers "what would these rules do?" for a draft the user
 // has not saved. Same summary as handleWiki, computed by the same function, so
-// the panel never reimplements the rule. Nothing is written.
+// the panel never reimplements the rule. Nothing is written. An invalid
+// pattern does not fail the preview: it matches nothing, as in the engine, and
+// is listed in invalidExclude so the panel can point at it.
 func (s *Server) handleWikiPreview(w http.ResponseWriter, r *http.Request) {
 	dir := ResolveProject(s.Root, r.URL.Query().Get("project"))
 	cfg, err := config.LoadProject(dir)
@@ -83,6 +83,7 @@ func (s *Server) writeWikiSummary(w http.ResponseWriter, cfg config.Config, opts
 		"exists":         len(pages) > 0,
 		"exclude":        nonNil(opts.WikiExclude),
 		"excludeAuthors": nonNil(opts.WikiExcludeAuthors),
+		"invalidExclude": invalidPatterns(opts.WikiExclude),
 		"pages":          []WikiPageRow{},
 		"authors":        []WikiAuthorRow{},
 		"total":          len(pages),
@@ -166,6 +167,12 @@ func (s *Server) handlePutWikiExclusions(w http.ResponseWriter, r *http.Request)
 		http.Error(w, err.Error(), http.StatusBadRequest)
 		return
 	}
+	for _, g := range form.Exclude {
+		if err := config.WikiPatternError(g); err != nil {
+			http.Error(w, err.Error(), http.StatusBadRequest)
+			return
+		}
+	}
 	err = writeConfig(dir, []configUpdate{
 		{[]string{"export_options", "wiki_exclude"}, form.Exclude},
 		{[]string{"export_options", "wiki_exclude_authors"}, form.ExcludeAuthors},
@@ -178,8 +185,41 @@ func (s *Server) handlePutWikiExclusions(w http.ResponseWriter, r *http.Request)
 	writeJSON(w, map[string]any{"ok": true})
 }
 
-// decodeWikiForm reads a draft rule set, cleans both lists and rejects a
-// malformed glob, the one input that would silently match nothing.
+// handleWikiPattern checks one exclude pattern before the panel adds it, with
+// the same rule saving enforces, so a bad pattern never enters the list.
+func (s *Server) handleWikiPattern(w http.ResponseWriter, r *http.Request) {
+	var body struct {
+		Pattern string `json:"pattern"`
+	}
+	if err := json.NewDecoder(r.Body).Decode(&body); err != nil {
+		http.Error(w, "invalid JSON pattern", http.StatusBadRequest)
+		return
+	}
+	if err := config.WikiPatternError(strings.TrimSpace(body.Pattern)); err != nil {
+		writeJSON(w, map[string]any{"ok": false, "error": err.Error()})
+		return
+	}
+	writeJSON(w, map[string]any{"ok": true})
+}
+
+// invalidPattern is an exclude pattern path.Match rejects, with the reason.
+type invalidPattern struct {
+	Pattern string `json:"pattern"`
+	Error   string `json:"error"`
+}
+
+// invalidPatterns lists the patterns in globs that can never match.
+func invalidPatterns(globs []string) []invalidPattern {
+	out := []invalidPattern{}
+	for _, g := range globs {
+		if err := config.WikiPatternError(g); err != nil {
+			out = append(out, invalidPattern{Pattern: g, Error: err.Error()})
+		}
+	}
+	return out
+}
+
+// decodeWikiForm reads a draft rule set and cleans both lists.
 func decodeWikiForm(r *http.Request) (wikiExclusionsForm, error) {
 	var form wikiExclusionsForm
 	if err := json.NewDecoder(r.Body).Decode(&form); err != nil {
@@ -187,11 +227,6 @@ func decodeWikiForm(r *http.Request) (wikiExclusionsForm, error) {
 	}
 	form.Exclude = cleanList(form.Exclude)
 	form.ExcludeAuthors = cleanList(form.ExcludeAuthors)
-	for _, g := range form.Exclude {
-		if _, err := path.Match(g, ""); err != nil {
-			return form, fmt.Errorf("invalid pattern %s: %w", g, err)
-		}
-	}
 	return form, nil
 }
 

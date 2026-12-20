@@ -957,12 +957,15 @@ function resetWiki() {
   app.wiki = null;
   $("wikiPanel").hidden = true;
   $("wikiResult").hidden = true;
+  $("wikiGlob").value = "";
+  $("wikiGlob").setAttribute("aria-invalid", "false");
+  $("wikiGlobError").hidden = true;
 }
 
 async function loadWiki() {
   const sum = await getJSON("/api/wiki" + q());
   const saved = {exclude: [...sum.exclude], excludeAuthors: [...sum.excludeAuthors]};
-  app.wiki = {saved, draft: {exclude: [...saved.exclude], excludeAuthors: [...saved.excludeAuthors]}, summary: sum, seq: 0};
+  app.wiki = {saved, draft: {exclude: [...saved.exclude], excludeAuthors: [...saved.excludeAuthors]}, summary: sum, seq: 0, globError: app.wiki?.globError || ""};
   renderWiki();
 }
 
@@ -1030,8 +1033,15 @@ function renderWiki() {
     $("wikiApplySuggest").dataset.author = hint.author;
   }
 
+  // A pattern saved before it was checked matches nothing; mark it so it can be removed.
+  const bad = (sum.invalidExclude || []).filter(b => w.draft.exclude.includes(b.pattern));
+  if (!w.globError) {
+    const msg = bad.map(b => b.error + ". It matches nothing; remove it.").join(" ");
+    $("wikiGlobError").textContent = msg;
+    $("wikiGlobError").hidden = !msg;
+  }
   $("wikiGlobs").innerHTML = w.draft.exclude.map(g =>
-    '<span class="chip-rule">' + esc(g) + '<button type="button" data-glob="' + esc(g) + '" aria-label="Remove ' + esc(g) + '">' + icon("x") + "</button></span>").join("");
+    '<span class="chip-rule' + (bad.some(b => b.pattern === g) ? " fail" : "") + '">' + esc(g) + '<button type="button" data-glob="' + esc(g) + '" aria-label="Remove ' + esc(g) + '">' + icon("x") + "</button></span>").join("");
 
   $("wikiPagesSummary").textContent = "Pages: " + sum.kept + " kept, " + sum.excluded + " excluded";
   $("wikiPages").innerHTML = sum.pages.map(p =>
@@ -1046,13 +1056,41 @@ function setWikiAuthor(author, on) {
   schedulePreview();
 }
 
-function addWikiGlob() {
+// The server checks a pattern before it joins the list. A refused one stays
+// in the field with the reason next to it, so it can be corrected.
+async function addWikiGlob() {
   const w = app.wiki;
-  const v = $("wikiGlob").value.trim();
+  const input = $("wikiGlob");
+  const v = input.value.trim();
   if (!w || !v) return;
-  if (!w.draft.exclude.some(g => g === v)) w.draft.exclude.push(v);
-  $("wikiGlob").value = "";
+  if (!w.draft.exclude.includes(v)) {
+    let check;
+    try {
+      const res = await fetch("/api/wiki/pattern", {method: "POST", body: JSON.stringify({pattern: v})});
+      if (!res.ok) throw new Error(await errText(res));
+      check = await res.json();
+    } catch (e) {
+      check = {ok: false, error: "Could not check the pattern. " + netMessage(e)};
+    }
+    if (app.wiki !== w || input.value.trim() !== v) return; // the user moved on
+    if (!check.ok) return setWikiGlobError(check.error);
+    w.draft.exclude.push(v);
+  }
+  input.value = "";
+  setWikiGlobError("");
   schedulePreview();
+}
+
+function setWikiGlobError(msg) {
+  if (app.wiki) app.wiki.globError = msg;
+  $("wikiGlob").setAttribute("aria-invalid", msg ? "true" : "false");
+  if (msg) {
+    $("wikiGlobError").textContent = msg;
+    $("wikiGlobError").hidden = false;
+    $("wikiGlob").focus();
+  } else {
+    renderWiki();
+  }
 }
 
 async function saveWiki() {
@@ -1156,6 +1194,7 @@ document.addEventListener("DOMContentLoaded", async () => {
   });
   $("wikiAddGlob").addEventListener("click", addWikiGlob);
   $("wikiGlob").addEventListener("keydown", e => { if (e.key === "Enter") { e.preventDefault(); addWikiGlob(); } });
+  $("wikiGlob").addEventListener("input", () => { if (app.wiki?.globError) setWikiGlobError(""); });
   $("wikiApplySuggest").addEventListener("click", e => setWikiAuthor(e.currentTarget.dataset.author, true));
   $("saveWiki").addEventListener("click", saveWiki);
   $("revertWiki").addEventListener("click", () => {

@@ -155,9 +155,10 @@
             <div class="field">
               <label for="wikiGlob">Exclude by page name</label>
               <div class="glob-row">
-                <input id="wikiGlob" class="input" placeholder="Trac*" autocomplete="off" spellcheck="false">
+                <input id="wikiGlob" class="input" placeholder="Trac*" autocomplete="off" spellcheck="false" aria-describedby="wikiGlobError">
                 <button class="btn" id="wikiAddGlob" type="button"><span data-icon="plus"></span>Add</button>
               </div>
+              <span class="help error" id="wikiGlobError" role="alert" hidden></span>
               <span class="help">Names or globs, matched against the whole page name. Authors and names both skip a page.</span>
               <div class="chips" id="wikiGlobs"></div>
             </div>

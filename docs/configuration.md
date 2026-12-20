@@ -95,6 +95,10 @@ default-named page that a human later edited (e.g. `WikiStart`) is kept. Both
 options default to empty, which migrates every page. Excluded pages are logged
 and left out of `data/wiki`; references to them stay unchanged.
 
+An invalid glob, such as `[abc` with no closing `]`, matches no page. The
+web wizard refuses one when you add it and marks any it finds in
+`migration.yaml`, so you can remove it.
+
 ## Identity mapping
 
 `mappings/users.yaml` maps Trac/HG authors to GitLab usernames:
