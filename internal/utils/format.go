@@ -8,12 +8,27 @@ import (
 )
 
 func TracToMarkdown(input string) string {
+	// Code is taken out first, so no rule below can change it.
 	// Multiline code blocks: {{{#!lang\n...\n}}}, closed or unclosed.
-	input = convertCodeBlocks(input)
+	var code codeStore
+	input = convertCodeBlocks(input, code.keep)
+	blocks := len(code)
+	// A fence only works on a line of its own.
+	input = reBlockIndent.ReplaceAllString(input, "$1")
+	input = reBlockBefore.ReplaceAllString(input, "$1\n$2")
+	input = reBlockAfter.ReplaceAllString(input, "$1\n$2")
 
-	// Inline code: {{{code}}} (not multiline)
-	reInlineCode := regexp.MustCompile(`{{{([^}\n]+)}}}`)
-	input = reInlineCode.ReplaceAllString(input, "`$1`")
+	// Inline code: {{{code}}} and `code` (not multiline)
+	input = reInlineCode.ReplaceAllStringFunc(input, func(m string) string {
+		if m[0] == '`' {
+			return code.keep(m)
+		}
+		span := strings.TrimSuffix(strings.TrimPrefix(m, "{{{"), "}}}")
+		if strings.Contains(span, "`") {
+			return code.keep("`` " + span + " ``")
+		}
+		return code.keep("`" + span + "`")
+	})
 
 	// Headings: = Heading 1, == Heading 2, etc.
 	reHeading := regexp.MustCompile(`(?m)^(={1,6})\s*(.+)$`)
@@ -70,39 +85,48 @@ func TracToMarkdown(input string) string {
 	// Blockquotes: > or indented
 	input = regexp.MustCompile(`(?m)^ {2,}(.+)$`).ReplaceAllString(input, "> $1")
 
+	// Inline code comes back before tables, which escape | inside cells.
+	input = code.restoreFrom(input, blocks)
+
 	// Tables: ||cell||cell|| (after inline conversions so cells are markdown)
 	input = convertTables(input)
 
-	return input
+	return code.restoreFrom(input, 0)
 }
 
 var (
 	reCodeClosed = regexp.MustCompile(`(?s){{{\s*(?:#!(\w+))?\s*\n(.*?)\n\s*}}}`)
 	reCodeOpen   = regexp.MustCompile(`(?s){{{\s*(?:#!(\w+))?\s*\n(.*)$`)
-	reTracLink   = regexp.MustCompile(`\[\[([^\]()|]+)(?:\|([^\]]+))?\]\]`)
-	reTableRow   = regexp.MustCompile(`^\s*\|\|.*\|\|\s*$`)
-	reTracEscape = regexp.MustCompile(`(^|\s)!(\w)`)
+	reInlineCode = regexp.MustCompile("{{{[^\n]+?}*}}}|`[^`\n]+`")
+	// A block marker with text or indentation on its line.
+	reBlockIndent = regexp.MustCompile("(?m)^[ \t]+(\x01\\d+\x01)")
+	reBlockBefore = regexp.MustCompile("([^\\s])[ \t]*(\x01\\d+\x01)")
+	reBlockAfter  = regexp.MustCompile("(\x01\\d+\x01)[ \t]*([^\\s])")
+	reTracLink    = regexp.MustCompile(`\[\[([^\]()|]+)(?:\|([^\]]+))?\]\]`)
+	reTableRow    = regexp.MustCompile(`^\s*\|\|.*\|\|\s*$`)
+	reTracEscape  = regexp.MustCompile(`(^|\s)!(\w)`)
 )
 
 // convertCodeBlocks turns Trac {{{ ... }}} blocks into fenced code. Trac emits
 // code to the end of the page when the block is never closed, so the unclosed
 // form is handled too.
-func convertCodeBlocks(input string) string {
+func convertCodeBlocks(input string, keep func(string) string) string {
 	input = reCodeClosed.ReplaceAllStringFunc(input, func(m string) string {
 		parts := reCodeClosed.FindStringSubmatch(m)
-		return codeFence(parts[1], parts[2])
+		return keep(codeFence(parts[1], parts[2]))
 	})
 	return reCodeOpen.ReplaceAllStringFunc(input, func(m string) string {
 		parts := reCodeOpen.FindStringSubmatch(m)
-		return codeFence(parts[1], parts[2])
+		return keep(codeFence(parts[1], parts[2]))
 	})
 }
 
 func codeFence(lang, code string) string {
-	if lang != "" {
-		return "```" + lang + "\n" + code + "\n```"
+	fence := "```"
+	for strings.Contains(code, fence) {
+		fence += "`"
 	}
-	return "```\n" + code + "\n```"
+	return fence + lang + "\n" + code + "\n" + fence
 }
 
 // convertTracLinks rewrites [[Page]], [[Page|label]] and [[#anchor|label]].

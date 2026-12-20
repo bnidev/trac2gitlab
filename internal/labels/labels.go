@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"sort"
 	"strings"
+	"unicode"
 
 	"github.com/bnidev/trac2gitlab/pkg/gitlab"
 )
@@ -73,7 +74,7 @@ func slug(value string) string {
 	var b strings.Builder
 	lastDash := false
 	for _, r := range value {
-		if (r >= 'a' && r <= 'z') || (r >= '0' && r <= '9') || r == '.' {
+		if unicode.IsLetter(r) || unicode.IsMark(r) || unicode.IsDigit(r) || r == '.' {
 			b.WriteRune(r)
 			lastDash = false
 			continue
