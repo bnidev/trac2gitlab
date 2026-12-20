@@ -6,6 +6,7 @@ import (
 	"net/http"
 
 	"github.com/bnidev/trac2gitlab/internal/config"
+	"github.com/bnidev/trac2gitlab/pkg/httpx"
 
 	gitlab "gitlab.com/gitlab-org/api/client-go"
 )
@@ -24,21 +25,27 @@ func (t *basicAuthTransport) RoundTrip(req *http.Request) (*http.Response, error
 	return t.base.RoundTrip(clone)
 }
 
+// transport carries every request to GitLab. Tests replace it to use short limits.
+var transport http.RoundTripper = httpx.Shared
+
 // NewGitLabClient creates a new GitLab API client.
 func NewGitLabClient(config *config.Config) (*Client, error) {
 	url := fmt.Sprintf("%s%s", config.GitLab.BaseURL, config.GitLab.APIPath)
 
 	slog.Debug("Creating GitLab API client", "url", url)
 
-	opts := []gitlab.ClientOptionFunc{gitlab.WithBaseURL(url)}
+	rt := transport
 	if config.GitLab.HtaccessUser != "" {
-		opts = append(opts, gitlab.WithHTTPClient(&http.Client{
-			Transport: &basicAuthTransport{
-				username: config.GitLab.HtaccessUser,
-				password: config.GitLab.HtaccessPass,
-				base:     http.DefaultTransport,
-			},
-		}))
+		rt = &basicAuthTransport{
+			username: config.GitLab.HtaccessUser,
+			password: config.GitLab.HtaccessPass,
+			base:     rt,
+		}
+	}
+	// A new http.Client per GitLab client: the library may wrap its Transport.
+	opts := []gitlab.ClientOptionFunc{
+		gitlab.WithBaseURL(url),
+		gitlab.WithHTTPClient(&http.Client{Transport: rt}),
 	}
 
 	git, err := gitlab.NewClient(config.GitLab.Token, opts...)

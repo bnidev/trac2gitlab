@@ -59,6 +59,12 @@
 - A ticket, attachment, milestone, or wiki page that cannot be exported does not
   stop the export, but the command fails, names it, and records the export as
   incomplete in `state/export.yaml`. Preflight warns until an export succeeds.
+- A request to Trac or GitLab fails when the server stops answering: after
+  30 seconds without a connection, or 2 minutes without a response or without
+  any data moving. The error names the server, and the object is recorded as a
+  failure that a rerun picks up. There is no limit on the total time, so a large
+  attachment can take as long as it needs while data keeps moving. These limits
+  cannot be changed.
 - Mapping-file write failures are fatal: they protect against duplicate notes
   or uploads on rerun.
 - A partial run can leave the target in a mixed state. Inspect

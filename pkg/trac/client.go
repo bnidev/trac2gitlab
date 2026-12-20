@@ -7,8 +7,12 @@ import (
 	"slices"
 
 	"github.com/bnidev/trac2gitlab/internal/config"
+	"github.com/bnidev/trac2gitlab/pkg/httpx"
 	"github.com/bnidev/trac2gitlab/pkg/xmlrpc"
 )
+
+// transport carries every request to Trac. Tests replace it to use short limits.
+var transport http.RoundTripper = httpx.Shared
 
 type Client struct {
 	rpc *xmlrpc.Client
@@ -32,19 +36,19 @@ func NewTracClient(config *config.Config) (*Client, error) {
 
 	slog.Debug("Creating Trac XML-RPC client", "url", url)
 
-	var transport http.RoundTripper
+	rt := transport
 	username, password := config.Trac.Username, config.Trac.Password
 	if config.Trac.HtaccessUser != "" {
 		username, password = config.Trac.HtaccessUser, config.Trac.HtaccessPass
 	}
 	if username != "" {
-		transport = &basicAuthTransport{
+		rt = &basicAuthTransport{
 			username: username,
 			password: password,
-			base:     http.DefaultTransport,
+			base:     rt,
 		}
 	}
-	rpcClient, err := xmlrpc.NewClient(url, transport)
+	rpcClient, err := xmlrpc.NewClient(url, rt)
 	if err != nil {
 		return nil, err
 	}
