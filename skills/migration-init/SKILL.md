@@ -66,8 +66,8 @@ Never ask the user to paste secrets into chat. They go into
      --write-users mappings/users.yaml
    ```
    This prints ticket/comment/wiki/attachment counts and every author. If
-   `mappings/users.yaml` already exists, the command refuses to overwrite;
-   merge manually instead.
+   `mappings/users.yaml` already exists, the command only adds authors that
+   are missing from it and leaves the existing entries alone.
 
    Discover skips wiki pages excluded by `wiki_exclude*`, so authors of pages
    you will exclude in step 6 should not end up in the file: if that decision is

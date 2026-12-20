@@ -33,8 +33,8 @@ cannot preserve them, the migration must not start. There is no
    | Verdict | Meaning | Action |
    |---|---|---|
    | `READY` | all checks pass | proceed |
-   | `READY WITH WARNINGS` | non-empty target, unresolved users, plugin version, etc. | list every warning and get explicit acceptance |
-   | `NOT READY` | Trac unreachable/methods missing, GitLab unreachable, identity file missing | stop; fix and rerun |
+   | `READY WITH WARNINGS` | non-empty target, incomplete export, unresolved users, plugin version, etc. | list every warning and get explicit acceptance |
+   | `NOT READY` | Trac unreachable/methods missing, GitLab unreachable, identity file missing, target content would be overwritten | stop; fix and rerun |
    | `BLOCKED` | current role cannot set historical timestamps | stop; no target writes |
 
 4. **Permission gate.**

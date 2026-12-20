@@ -24,7 +24,8 @@ Read-only readiness check. Writes `reports/preflight.md` with
 `STATUS: READY | READY WITH WARNINGS | NOT READY | BLOCKED`.
 
 Checks Trac XML-RPC, GitLab project/role, historical-timestamp capability,
-target issue count, and unresolved identities. Exits non-zero on `BLOCKED` or
+target issue count, content in the target that would be overwritten, an
+incomplete export, and unresolved identities. Exits non-zero on `BLOCKED` or
 `NOT READY`.
 
 ## `export`
@@ -34,7 +35,9 @@ trac2gitlab export --project-dir projects/my-project
 ```
 
 Reads Trac over XML-RPC and writes tickets, comments, wiki pages, and
-attachments under the configured export directory (default `data/`).
+attachments under the configured export directory (default `data/`). Exits
+non-zero and names what is missing when anything could not be exported; run it
+again to complete the export.
 
 ## `discover`
 
@@ -46,7 +49,8 @@ trac2gitlab discover --project-dir projects/my-project --write-users mappings/us
 Summarises the export: ticket/comment/wiki/attachment counts and every author.
 Wiki pages excluded by `wiki_exclude` or `wiki_exclude_authors` are skipped, so
 their authors are not listed. `--write-users` writes a `users.yaml` skeleton with
-all authors unresolved; it refuses to overwrite an existing file.
+all authors unresolved. If the file exists, it only adds the authors that are
+missing, for example after a new export; existing entries stay as they are.
 
 ```bash
 trac2gitlab discover --project-dir projects/my-project --match-gitlab \

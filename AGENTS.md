@@ -93,6 +93,7 @@ projects/<name>/
 │   └── wiki-pages.json
 ├── data/                 # export output + per-object maps
 ├── state/migration.yaml  # phase status/counters/errors
+├── state/export.yaml     # whether the last export was complete
 ├── reports/              # preflight.md, validation.md
 └── work/                 # scratch
 ```

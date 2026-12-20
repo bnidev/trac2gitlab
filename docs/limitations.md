@@ -21,6 +21,9 @@
   users, so they are deliberately left as the migration account rather than
   reassigned. Issue and note authors *are* restored by `trac2gitlab patch`.
 - **Description history** from Trac is exported but not yet imported as notes.
+- **Issue titles** are limited to 255 characters. A longer one is shortened, and
+  the full title is put at the top of the description. Preflight names the
+  tickets.
 - **Keywords/custom fields** are not mapped to labels (standard fields are).
 
 ## Reference rewriting
@@ -28,7 +31,8 @@
 - Fenced code blocks are protected; inline code is not.
 - Changeset references shorter than a full hash resolve to the first matching
   prefix. Use full hashes in the mapping if collisions matter.
-- Wiki slugs are approximated. Use `mappings/wiki-pages.json` for overrides.
+- Wiki links use the slug GitLab gives a page title. Use
+  `mappings/wiki-pages.json` for overrides.
 - Unknown ticket/changeset/wiki references are left unchanged.
 
 ## Target project
@@ -36,6 +40,9 @@
 - GitLab issue IIDs are sequential and never reused. Exact
   `Trac #N → GitLab #N` parity requires a **fresh empty project**.
 - Pre-existing issues, including test/probe issues, shift all later IIDs.
+- `migrate` refuses to run, dry-run included, when an issue number or wiki page
+  it needs already holds content it did not create. Existing issues outside the
+  exported ticket numbers only cause a preflight warning.
 
 ## Source and transport
 
@@ -49,8 +56,21 @@
 
 - Per-object failures are recorded and skipped; the phase is marked failed and
   the command exits non-zero.
+- A ticket, attachment, milestone, or wiki page that cannot be exported does not
+  stop the export, but the command fails, names it, and records the export as
+  incomplete in `state/export.yaml`. Preflight warns until an export succeeds.
 - Mapping-file write failures are fatal: they protect against duplicate notes
   or uploads on rerun.
 - A partial run can leave the target in a mixed state. Inspect
   `state/migration.yaml`, fix the cause, and rerun; completed objects are
   skipped.
+- If a comment's text differs after a new export, a rerun changes the existing
+  GitLab note. GitLab then shows that note as edited, and manual edits to it are
+  lost.
+- A rerun does not reopen or close an issue whose state was changed in GitLab
+  after the last change in Trac. `validate` warns about the difference. Manual
+  edits to the title and description are overwritten.
+- A rerun adds missing labels but never removes any, so a label that is no longer
+  right has to be removed by hand.
+- Closed milestones are reopened briefly while their issues are imported, because
+  GitLab only accepts open ones. A rerun closes them again after an interruption.
