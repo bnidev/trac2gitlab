@@ -8,7 +8,11 @@ export default defineConfig({
   base: "/trac2gitlab/",
   cleanUrls: true,
   lastUpdated: true,
+  head: [["link", { rel: "icon", type: "image/svg+xml", href: "/trac2gitlab/logo.svg" }]],
+  // Dark code boxes in both modes, like the wizard.
+  markdown: { theme: { light: "github-dark", dark: "github-dark" } },
   themeConfig: {
+    logo: { light: "/logo.svg", dark: "/logo-dark.svg", alt: "" },
     nav: [
       { text: "Guide", link: "/getting-started" },
       { text: "CLI", link: "/cli" },

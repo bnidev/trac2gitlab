@@ -1,3 +1,66 @@
+/* Colors, fonts and shapes of the trac2gitlab wizard
+   (internal/server/web/static/app.css). */
+:root {
+  --vp-c-brand-1: #4b55d6;
+  --vp-c-brand-2: #3f48c2;
+  --vp-c-brand-3: #4b55d6;
+  --vp-c-brand-soft: rgba(75, 85, 214, 0.12);
+
+  --vp-c-text-1: #0b1b33;
+  --vp-c-text-2: #425466;
+  --vp-c-text-3: #5e6e82;
+
+  --vp-c-bg: #ffffff;
+  --vp-c-bg-alt: #f6f8fa;
+  --vp-c-bg-soft: #f1f4f8;
+  --vp-c-divider: #e3e8ee;
+  --vp-c-border: #cbd4de;
+  --vp-c-gutter: #e3e8ee;
+
+  --vp-font-family-base: system-ui, -apple-system, "Segoe UI", Roboto, "Helvetica Neue", sans-serif;
+  --vp-font-family-mono: "JetBrains Mono", "Geist Mono", ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+
+  --vp-code-block-bg: #0f1b2d;
+  --vp-code-block-color: #e6edf5;
+  --vp-code-lang-color: #8ea2bd;
+  --vp-code-copy-code-bg: #1a2a42;
+  --vp-code-copy-code-hover-bg: #23365a;
+
+  --vp-home-hero-name-color: var(--vp-c-brand-1);
+}
+
+.dark {
+  --vp-c-brand-1: #8f97f2;
+  --vp-c-brand-2: #7880ea;
+  --vp-c-brand-3: #4b55d6;
+  --vp-c-brand-soft: rgba(75, 85, 214, 0.2);
+
+  --vp-c-text-1: #e6edf5;
+  --vp-c-text-2: #a9b6c8;
+  --vp-c-text-3: #8ea2bd;
+
+  --vp-c-bg: #0b1526;
+  --vp-c-bg-alt: #08101e;
+  --vp-c-bg-soft: #12203a;
+  --vp-c-divider: #1e2c44;
+  --vp-c-border: #2a3b58;
+  --vp-c-gutter: #08101e;
+
+  --vp-code-block-bg: #08101e;
+}
+
+/* The wizard uses small radii, not pills. */
+.VPButton {
+  border-radius: 6px !important;
+}
+.VPFeature,
+.vp-doc div[class*="language-"],
+.custom-block,
+.DocSearch-Button,
+.VPNavBarSearch .DocSearch-Button {
+  border-radius: 8px !important;
+}
+
 /* Space between the feature cards and the text of the home page. */
 .VPHome .vp-doc {
   margin-top: 48px;
