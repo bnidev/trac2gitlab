@@ -1,0 +1,47 @@
+name: Bug
+description: Something does not work as it should
+labels: [bug]
+body:
+  - type: markdown
+    attributes:
+      value: "This repository is public. Remove passwords, tokens, internal addresses and names before you submit."
+  - type: dropdown
+    id: area
+    attributes:
+      label: Area
+      options: [Wizard, Connection and preflight, Export, Conversion, Import, Author patch, Validation, Other]
+    validations: {required: true}
+  - type: textarea
+    id: actual
+    attributes:
+      label: What happens?
+      description: Include the exact error message if there is one.
+    validations: {required: true}
+  - type: textarea
+    id: steps
+    attributes:
+      label: Steps to reproduce
+      placeholder: "1. Run ...\n2. Open ...\n3. ..."
+    validations: {required: true}
+  - type: textarea
+    id: expected
+    attributes:
+      label: What should happen instead?
+    validations: {required: true}
+  - type: input
+    id: version
+    attributes:
+      label: trac2gitlab version
+      description: Output of `trac2gitlab version`, or the commit you built from.
+    validations: {required: true}
+  - type: input
+    id: servers
+    attributes:
+      label: Trac and GitLab versions
+      placeholder: Trac 1.2.6, GitLab 19.5.5
+  - type: textarea
+    id: logs
+    attributes:
+      label: Logs or report
+      description: Terminal output, or the matching part of `reports/preflight.md` or `reports/validation.md`.
+      render: text

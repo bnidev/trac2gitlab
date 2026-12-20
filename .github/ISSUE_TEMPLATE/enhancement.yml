@@ -1,0 +1,36 @@
+name: Enhancement
+description: Improve something that already exists
+labels: [enhancement]
+body:
+  - type: dropdown
+    id: area
+    attributes:
+      label: Area
+      options: [Wizard, Connection and preflight, Export, Conversion, Import, Author patch, Validation, Other]
+    validations: {required: true}
+  - type: textarea
+    id: today
+    attributes:
+      label: How does it work today?
+    validations: {required: true}
+  - type: textarea
+    id: change
+    attributes:
+      label: What should change?
+    validations: {required: true}
+  - type: textarea
+    id: benefit
+    attributes:
+      label: Why does it help?
+      description: Who benefits, and in which situation?
+    validations: {required: true}
+  - type: textarea
+    id: criteria
+    attributes:
+      label: Acceptance criteria
+      description: How can we tell that it is done?
+      placeholder: "- [ ] ...\n- [ ] ..."
+  - type: textarea
+    id: scope
+    attributes:
+      label: Out of scope
