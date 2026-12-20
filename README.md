@@ -6,7 +6,8 @@ A tool to synchronize tickets, wikis and related data from a Trac instance (via 
 
 ## Documentation
 
-User documentation lives in [docs/](docs/index.md): getting started,
+User documentation lives in [docs/](docs/index.md), also published at
+[bnidev.github.io/trac2gitlab](https://bnidev.github.io/trac2gitlab/): getting started,
 configuration, CLI reference, migration flow, and limitations.
 
 ## Current Features
