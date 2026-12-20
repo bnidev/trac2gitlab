@@ -1,0 +1,35 @@
+name: Feature
+description: Something trac2gitlab cannot do yet
+labels: [feature]
+body:
+  - type: dropdown
+    id: area
+    attributes:
+      label: Area
+      options: [Wizard, Connection and preflight, Export, Conversion, Import, Author patch, Validation, Other]
+    validations: {required: true}
+  - type: textarea
+    id: problem
+    attributes:
+      label: Problem
+      description: What is not possible today? Who needs it, and when?
+    validations: {required: true}
+  - type: textarea
+    id: solution
+    attributes:
+      label: Proposed solution
+    validations: {required: true}
+  - type: textarea
+    id: alternatives
+    attributes:
+      label: Alternatives or workarounds
+  - type: textarea
+    id: criteria
+    attributes:
+      label: Acceptance criteria
+      description: How can we tell that it is done?
+      placeholder: "- [ ] ...\n- [ ] ..."
+  - type: textarea
+    id: scope
+    attributes:
+      label: Out of scope
