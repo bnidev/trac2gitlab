@@ -47,20 +47,47 @@ function hydrateIcons(root) {
 
 const $ = id => document.getElementById(id);
 const esc = s => String(s ?? "").replace(/[&<>"']/g, c => ({"&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;"}[c]));
-const q = () => "?project=" + encodeURIComponent(app.project || "");
+// A session is one stay in one project. Opening a project or going home starts
+// a new one; answers to requests from an older session are dropped.
+let session = 0;
+let leave, left = new Promise(r => { leave = r; });
+function newSession() {
+  session++;
+  leave();
+  left = new Promise(r => { leave = r; });
+}
 
-// select bumps loadSeq for each project it opens. loadTag is set only while
-// select starts its loaders, so only those requests are tied to that load.
-let loadSeq = 0, loadTag = 0;
+// api sends a request for the open project: it adds ?project=. When the
+// session ends before the answer is read, the promise never settles, so the
+// caller writes nothing and shows no error. busy() frees its button then.
+async function api(path, opts) {
+  const mine = session;
+  const stale = () => mine !== session;
+  const url = path + (path.includes("?") ? "&" : "?") + "project=" + encodeURIComponent(app.project || "");
+  let res, body;
+  try {
+    res = await fetch(url, opts);
+    body = await res.blob();
+  } catch (e) {
+    if (stale()) return new Promise(() => {});
+    throw e;
+  }
+  if (stale()) return new Promise(() => {});
+  return new Response(body, {status: res.status, statusText: res.statusText, headers: res.headers});
+}
 
+// apiJSON reads a project resource.
+async function apiJSON(path) {
+  const res = await api(path);
+  if (!res.ok) throw new Error(await errText(res));
+  return res.json();
+}
+
+// getJSON reads a resource that belongs to no open project.
 async function getJSON(url) {
-  const tag = loadTag;
   const res = await fetch(url);
   if (!res.ok) throw new Error(await errText(res));
-  const body = await res.json();
-  // Another project was opened meanwhile: drop the answer, never settle.
-  if (tag && tag !== loadSeq) return new Promise(() => {});
-  return body;
+  return res.json();
 }
 
 // errText reads an error response that may be JSON or plain text
@@ -81,13 +108,15 @@ function netMessage(e) {
     : e.message;
 }
 
+// busy marks btn busy until fn settles, or until the session ends: an answer
+// that api() drops never settles fn, and the button must not stay stuck.
 async function busy(btn, label, fn) {
   const html = btn.innerHTML;
   btn.disabled = true;
   btn.setAttribute("aria-busy", "true");
   btn.innerHTML = icon("loader") + esc(label);
   try {
-    return await fn();
+    return await Promise.race([fn(), left.then(() => undefined)]);
   } finally {
     btn.innerHTML = html;
     btn.disabled = false;
@@ -280,6 +309,7 @@ function showStep(id, how = "push") {
 
 // ---- Views ----
 function showHome(how = "push") {
+  newSession();
   app.project = null;
   $("viewHome").hidden = false;
   $("viewWizard").hidden = true;
@@ -442,7 +472,7 @@ function renderConnBanner() {
 const STORED = "Stored. Leave blank to keep.";
 
 async function loadConnection() {
-  const body = await getJSON("/api/project/connection" + q());
+  const body = await apiJSON("/api/project/connection");
   app.conn = body;
   app.tested = {trac: body.tracOk ?? null, gitlab: body.gitlabOk ?? null};
   $("fTracUrl").value = body.tracBaseUrl || "";
@@ -481,7 +511,7 @@ async function testConnection(kind) {
   const btn = $(kind === "trac" ? "testTrac" : "testGitlab");
   await busy(btn, "Testing…", async () => {
     try {
-      const res = await fetch("/api/test/" + kind + q(), {
+      const res = await api("/api/test/" + kind, {
         method: "POST", headers: {"Content-Type": "application/json"}, body: JSON.stringify(servicePayload(kind)),
       });
       if (!res.ok) throw new Error(await errText(res));
@@ -522,7 +552,7 @@ async function saveService(kind) {
   const payload = servicePayload(kind);
   const saved = await busy($(kind === "trac" ? "saveTrac" : "saveGitlab"), "Saving…", async () => {
     try {
-      const res = await fetch("/api/project/connection" + q(), {
+      const res = await api("/api/project/connection", {
         method: "PUT", headers: {"Content-Type": "application/json"}, body: JSON.stringify(payload),
       });
       if (!res.ok) throw new Error(await errText(res));
@@ -566,7 +596,7 @@ function renderPreflight() {
 }
 
 async function loadPreflight() {
-  app.preflight = await getJSON("/api/preflight" + q());
+  app.preflight = await apiJSON("/api/preflight");
   renderPreflight();
   setChips();
 }
@@ -575,7 +605,7 @@ async function runPreflight() {
   if (!app.project) return;
   await busy($("runPreflight"), "Running…", async () => {
     try {
-      const res = await fetch("/api/preflight/run" + q(), {method: "POST"});
+      const res = await api("/api/preflight/run", {method: "POST"});
       if (!res.ok) throw new Error(await errText(res));
       await res.json();
       await loadPreflight();
@@ -655,7 +685,7 @@ async function saveUsers() {
   let saved = false;
   await busy($("saveUsers"), "Saving…", async () => {
     try {
-      const res = await fetch("/api/users" + q(), {method: "PUT", body: JSON.stringify({users: app.usersDraft})});
+      const res = await api("/api/users", {method: "PUT", body: JSON.stringify({users: app.usersDraft})});
       if (!res.ok) throw new Error(await errText(res));
       const n = Object.keys(app.usersDraft).length;
       app.usersDraft = {};
@@ -671,7 +701,7 @@ async function saveUsers() {
 }
 
 async function loadUsers() {
-  app.users = await getJSON("/api/users" + q());
+  app.users = await apiJSON("/api/users");
   if (app.users.error) setBanner($("usersVerdict"), "fail", "mappings/users.yaml does not parse", app.users.error);
   else if (!app.users.exists) setBanner($("usersVerdict"), "", "No mapping yet", "Run the export, then Discover authors.");
   else {
@@ -689,7 +719,7 @@ async function runDiscover() {
   await busy($("runDiscover"), "Discovering…", async () => {
     try {
       const match = $("matchEmail").checked && !$("matchEmail").disabled;
-      const res = await fetch("/api/discover/run" + q() + (match ? "&matchGitlab=true" : ""), {method: "POST"});
+      const res = await api("/api/discover/run" + (match ? "?matchGitlab=true" : ""), {method: "POST"});
       if (!res.ok) throw new Error(await errText(res));
       const body = await res.json();
       const existed = !!app.users?.exists, n = (body.authors || []).length;
@@ -715,7 +745,7 @@ async function validateUsers() {
   $("usersResult").hidden = true;
   await busy($("validateUsers"), "Checking GitLab…", async () => {
     try {
-      const res = await fetch("/api/users/validate" + q(), {method: "POST"});
+      const res = await api("/api/users/validate", {method: "POST"});
       if (!res.ok) throw new Error(await errText(res));
       const body = await res.json();
       if (body.users) app.users = {...app.users, exists: true, users: body.users};
@@ -782,7 +812,7 @@ function renderPlan() {
 }
 
 async function refreshStatus() {
-  app.status = await getJSON("/api/status" + q());
+  app.status = await apiJSON("/api/status");
   renderPlan();
 }
 
@@ -816,7 +846,7 @@ function renderJob() {
 async function loadExportCounts() {
   const el = $("exportCounts");
   try {
-    const sum = await getJSON("/api/export/summary" + q());
+    const sum = await apiJSON("/api/export/summary");
     app.exportSum = sum;
     renderPlan();
     if (!sum.exists) { el.hidden = true; return; }
@@ -828,7 +858,7 @@ async function loadExportCounts() {
 }
 
 async function pollJob() {
-  app.job = await getJSON("/api/job" + q());
+  app.job = await apiJSON("/api/job");
   renderJob();
   if (!app.job || app.job.exists === false || app.job.status !== "running") {
     await refreshStatus();
@@ -845,9 +875,9 @@ async function pollJob() {
 
 function startPolling() {
   if (pollTimer) clearInterval(pollTimer);
-  const project = app.project;
-  pollTimer = setInterval(async () => {
-    if (app.project !== project) return clearInterval(pollTimer);
+  const mine = session;
+  const timer = pollTimer = setInterval(async () => {
+    if (mine !== session) return clearInterval(timer);
     try {
       if (await pollJob()) {
         clearInterval(pollTimer);
@@ -863,7 +893,7 @@ async function startRun(path, btn, onError) {
   if (!app.project) return;
   await busy(btn, "Starting…", async () => {
     try {
-      const res = await fetch(path + q(), {method: "POST"});
+      const res = await api(path, {method: "POST"});
       if (!res.ok) throw new Error(await errText(res));
       app.job = await res.json();
       renderJob();
@@ -914,7 +944,7 @@ async function runExecute() {
   const btn = $("runExecute");
   btn.disabled = true;
   try {
-    const res = await fetch("/api/migrate/execute" + q(), {
+    const res = await api("/api/migrate/execute", {
       method: "POST", headers: {"Content-Type": "application/json"}, body: JSON.stringify({confirm: true}),
     });
     if (!res.ok) throw new Error(await errText(res));
@@ -952,7 +982,7 @@ async function loadPatch() {
   const outdated = () => apply !== app.patchApply || project !== app.project || container !== ($("patchContainer").value.trim() || "gitlab");
   await busy($("loadPatch"), "Generating…", async () => {
     try {
-      const res = await fetch("/api/patch" + q() + "&apply=" + (apply ? "true" : "false") + "&container=" + encodeURIComponent(container));
+      const res = await api("/api/patch?apply=" + (apply ? "true" : "false") + "&container=" + encodeURIComponent(container));
       if (!res.ok) throw new Error(await errText(res));
       const body = await res.json();
       if (outdated()) return;
@@ -976,7 +1006,7 @@ async function loadPatch() {
 }
 
 async function loadValidation() {
-  const val = await getJSON("/api/validation" + q());
+  const val = await apiJSON("/api/validation");
   $("validation").textContent = val.exists ? val.raw : "No reports/validation.md yet.";
   const k = val.exists ? kindOf(val.verdict) : "";
   setBanner($("valBanner"), k, val.exists ? "Validation: " + (val.verdict || "report ready") : "Validation not run",
@@ -1004,7 +1034,7 @@ function resetWiki() {
 }
 
 async function loadWiki() {
-  const sum = await getJSON("/api/wiki" + q());
+  const sum = await apiJSON("/api/wiki");
   const saved = {exclude: [...sum.exclude], excludeAuthors: [...sum.excludeAuthors]};
   app.wiki = {saved, draft: {exclude: [...saved.exclude], excludeAuthors: [...saved.excludeAuthors]}, summary: sum, seq: 0, globError: app.wiki?.globError || ""};
   renderWiki();
@@ -1030,7 +1060,7 @@ async function previewWiki() {
   if (!w) return;
   const seq = ++w.seq;
   try {
-    const res = await fetch("/api/wiki/preview" + q(), {method: "POST", body: JSON.stringify(w.draft)});
+    const res = await api("/api/wiki/preview", {method: "POST", body: JSON.stringify(w.draft)});
     if (!res.ok) throw new Error(await errText(res));
     const sum = await res.json();
     if (app.wiki !== w || seq !== w.seq) return; // a newer edit superseded this answer
@@ -1139,7 +1169,7 @@ async function saveWiki() {
   if (!w || !wikiDirty()) return;
   await busy($("saveWiki"), "Saving…", async () => {
     try {
-      const res = await fetch("/api/wiki/exclusions" + q(), {method: "PUT", body: JSON.stringify(w.draft)});
+      const res = await api("/api/wiki/exclusions", {method: "PUT", body: JSON.stringify(w.draft)});
       if (!res.ok) throw new Error(await errText(res));
       await loadWiki();
       setNote($("wikiResult"), "ok", "Saved to migration.yaml. Files already exported stay in data/wiki, but import and validate skip excluded pages.");
@@ -1154,7 +1184,7 @@ async function saveWiki() {
 // how "push" adds a history entry for a project the user opened; routing that
 // already follows the URL (load, Back/Forward) passes "replace".
 async function select(name, step, how = "push") {
-  const seq = ++loadSeq;
+  newSession();
   const picks = stepPicks;
   app.project = name;
   setURL("#/" + encodeURIComponent(name) + (step ? "/" + step : ""), how);
@@ -1177,18 +1207,11 @@ async function select(name, step, how = "push") {
   $("patchReviewed").checked = false;
   setPatchMode(false);
   setChips();
+  // Once another project opens, api() drops the answers these wait for, so
+  // nothing below runs for a project that is no longer open.
   try {
-    loadTag = seq;
-    const loads = Promise.all([loadConnection(), loadPreflight(), loadUsers(), refreshStatus(), loadValidation(), loadWiki(), loadExportCounts()]);
-    loadTag = 0;
-    await loads;
-    if (seq !== loadSeq) return;
-    loadTag = seq;
-    const job = pollJob();
-    loadTag = 0;
-    const running = !(await job);
-    if (seq !== loadSeq) return;
-    if (running) startPolling();
+    await Promise.all([loadConnection(), loadPreflight(), loadUsers(), refreshStatus(), loadValidation(), loadWiki(), loadExportCounts()]);
+    if (!(await pollJob())) startPolling();
     const problem = stepState().exportProblem;
     if (problem && !(app.job && app.job.kind === "export")) {
       setBanner($("exportVerdict"), "fail", "The last export is incomplete", "What is missing will not be migrated. Run the export again. " + problem);
@@ -1199,8 +1222,6 @@ async function select(name, step, how = "push") {
       applyPrimaries();
     }
   } catch (e) {
-    loadTag = 0;
-    if (seq !== loadSeq) return;
     setBanner($("verdict"), "fail", "Could not load project", netMessage(e));
   }
   // A step the user picked while the project loaded wins over the default.
