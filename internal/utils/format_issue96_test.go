@@ -50,3 +50,23 @@ func TestConvertWarningsNamed(t *testing.T) {
 		t.Errorf("warnings = %q, want %q", warnings, want)
 	}
 }
+
+func TestConvertNestedLists(t *testing.T) {
+	runConversionCases(t, map[string]conversionCase{
+		"flat":              {in: " * a\n * b", want: "* a\n* b"},
+		"unordered nested":  {in: " * a\n   * b\n     * c\n * d", want: "* a\n  * b\n    * c\n* d"},
+		"ordered nested":    {in: " 1. a\n    1. b\n 2. c", want: "1. a\n   1. b\n1. c"},
+		"mixed":             {in: " 1. a\n   * b\n   * c\n 2. d", want: "1. a\n   * b\n   * c\n1. d"},
+		"bullet in ordered": {in: " * a\n   1. b\n      * c", want: "* a\n  1. b\n     * c"},
+		"letters":           {in: " 1. a\n   a. b\n   b. c", want: "1. a\n   1. b\n   1. c"},
+		"roman":             {in: " i. a\n ii. b", want: "1. a\n1. b"},
+		"column zero":       {in: "* a\n  * b", want: "* a\n  * b"},
+		"dedent between":    {in: " * a\n     * b\n   * c", want: "* a\n  * b\n  * c"},
+		"blank line resets": {in: " * a\n   * b\n\n   * c", want: "* a\n  * b\n\n* c"},
+		"text resets":       {in: " * a\nText\n   * b", want: "* a\nText\n* b"},
+		"windows lines":     {in: " * a\r\n   * b\r\n", want: "* a\r\n  * b\r\n"},
+		"bold not list":     {in: "**not** a list", want: "**not** a list"},
+		"letter in prose":   {in: "a. not a list", want: "a. not a list"},
+		"list then quote":   {in: " * a\n\n  quoted", want: "* a\n\n> quoted"},
+	})
+}

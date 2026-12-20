@@ -42,6 +42,8 @@ exactly stays in the text and is logged as a warning during the export.
 
 - Explicit heading anchors (`== Install == #setup`) are dropped. GitLab makes
   its own anchors from the heading text, so links to the old anchor break.
+- Lettered and roman lists (`a.`, `i.`) become numbered lists. Markdown has no
+  other kind. Nesting is kept.
 
 ## Target project
 

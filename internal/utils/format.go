@@ -82,11 +82,8 @@ func ConvertTracToMarkdown(input string) (string, []string) {
 	// Macros like [[Image(...)]] are left for the importer (they need URLs).
 	input = convertTracLinks(input)
 
-	// Unordered lists: * item or - item
-	input = regexp.MustCompile(`(?m)^ *[\*\-] +(.*)$`).ReplaceAllString(input, "* $1")
-
-	// Ordered lists: 1. item, a. item, i. item
-	input = regexp.MustCompile(`(?m)^ *\d+\.\s+(.*)$`).ReplaceAllString(input, "1. $1")
+	// Lists: * item, - item, 1. item, a. item, i. item, nested by indentation.
+	input = convertLists(input, code.keep)
 
 	// Definition lists: term:: definition
 	input = regexp.MustCompile(`(?m)^(.+?)::\s*(.+)$`).ReplaceAllString(input, "$1\n: $2")
@@ -108,12 +105,14 @@ var (
 	reCodeOpen   = regexp.MustCompile(`(?s){{{\s*(?:#!(\w+))?\s*\n(.*)$`)
 	reInlineCode = regexp.MustCompile("{{{[^\n]+?}*}}}|`[^`\n]+`")
 	// A block marker with text or indentation on its line.
-	reBlockIndent = regexp.MustCompile("(?m)^[ \t]+(\x01\\d+\x01)")
-	reBlockBefore = regexp.MustCompile("([^\\s])[ \t]*(\x01\\d+\x01)")
-	reBlockAfter  = regexp.MustCompile("(\x01\\d+\x01)[ \t]*([^\\s])")
-	reTracLink    = regexp.MustCompile(`\[\[([^\]()|]+)(?:\|([^\]]+))?\]\]`)
-	reTableRow    = regexp.MustCompile(`^\s*\|\|.*\|\|\s*$`)
-	reTracEscape  = regexp.MustCompile(`(^|\s)!(\w)`)
+	reBlockIndent  = regexp.MustCompile("(?m)^[ \t]+(\x01\\d+\x01)")
+	reBlockBefore  = regexp.MustCompile("([^\\s])[ \t]*(\x01\\d+\x01)")
+	reBlockAfter   = regexp.MustCompile("(\x01\\d+\x01)[ \t]*([^\\s])")
+	reTracLink     = regexp.MustCompile(`\[\[([^\]()|]+)(?:\|([^\]]+))?\]\]`)
+	reTableRow     = regexp.MustCompile(`^\s*\|\|.*\|\|\s*$`)
+	reTracEscape   = regexp.MustCompile(`(^|\s)!(\w)`)
+	reListItem     = regexp.MustCompile(`^( *)([*-]|\d+\.|[a-zA-Z]\.|[ivxIVX]{1,5}\.)[ \t]+(.*)$`)
+	reLetterMarker = regexp.MustCompile(`^[a-zA-Z]+\.$`)
 	// = Heading =, with optional closing equals signs and an explicit anchor.
 	reHeading       = regexp.MustCompile(`(?m)^(={1,6})[ \t]*(.+?)[ \t]*(\r?)$`)
 	reHeadingAnchor = regexp.MustCompile(`[ \t]+(#\S+)$`)
@@ -135,6 +134,43 @@ func convertHeadings(input string, warn func(string, ...any)) string {
 		}
 		return strings.Repeat("#", len(parts[1])) + " " + text + parts[3]
 	})
+}
+
+// convertLists rewrites Trac list items as Markdown ones. Trac nests items by
+// their indentation; Markdown needs a nested item indented to the text of its
+// parent. Ordered items of any kind (1., a., i.) become 1. A letter or roman
+// marker counts only when indented, so prose such as "a. b" stays as it is.
+// The marker and its indentation are kept aside, so the blockquote rule does
+// not take an indented item for a quote.
+func convertLists(input string, keep func(string) string) string {
+	type level struct{ indent, width int }
+	var stack []level
+	lines := strings.Split(input, "\n")
+	for i, line := range lines {
+		m := reListItem.FindStringSubmatch(line)
+		indent := 0
+		if m != nil {
+			indent = len(m[1])
+		}
+		if m == nil || (indent == 0 && reLetterMarker.MatchString(m[2])) {
+			stack = stack[:0]
+			continue
+		}
+		for len(stack) > 0 && stack[len(stack)-1].indent >= indent {
+			stack = stack[:len(stack)-1]
+		}
+		prefix := 0
+		for _, l := range stack {
+			prefix += l.width
+		}
+		marker := "1."
+		if m[2] == "*" || m[2] == "-" {
+			marker = "*"
+		}
+		stack = append(stack, level{indent: indent, width: len(marker) + 1})
+		lines[i] = keep(strings.Repeat(" ", prefix)+marker+" ") + m[3]
+	}
+	return strings.Join(lines, "\n")
 }
 
 // convertCodeBlocks turns Trac {{{ ... }}} blocks into fenced code. Trac emits
