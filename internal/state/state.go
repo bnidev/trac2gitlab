@@ -83,7 +83,6 @@ func (m *Migration) StartPhase(name string) {
 	if m.StartedAt.IsZero() {
 		m.StartedAt = time.Now().UTC()
 	}
-	m.Status = StatusRunning
 	m.Phases[name] = &Phase{Status: StatusRunning}
 }
 
@@ -105,10 +104,12 @@ func (m *Migration) FinishPhase(name string, total, completed, failed, skipped i
 	}
 }
 
-func (m *Migration) Finish() {
+// Finish ends the run. failed means at least one phase of this run failed.
+func (m *Migration) Finish(failed bool) {
 	now := time.Now().UTC()
 	m.FinishedAt = &now
-	if m.Status != StatusFailed {
-		m.Status = StatusCompleted
+	m.Status = StatusCompleted
+	if failed {
+		m.Status = StatusFailed
 	}
 }

@@ -7,6 +7,7 @@ import (
 	"os"
 	"path/filepath"
 	"regexp"
+	"slices"
 	"strings"
 	"time"
 
@@ -34,10 +35,16 @@ type attachmentRecord struct {
 	Filename string `json:"filename"`
 	URL      string `json:"url"`
 	Markdown string `json:"markdown"`
+	Target   string `json:"target,omitempty"`
 }
 
 type attachmentMapping struct {
 	Attachments []attachmentRecord `json:"attachments"`
+	others      []attachmentRecord // see noteMapping.others
+}
+
+func (m *attachmentMapping) forTarget(target string) {
+	m.Attachments, m.others = SplitByTarget(m.Attachments, target, func(r attachmentRecord) string { return r.Target })
 }
 
 func ImportAttachments(client *gitlab.Client, cfg *config.Config) (Result, error) {
@@ -53,10 +60,9 @@ func ImportAttachments(client *gitlab.Client, cfg *config.Config) (Result, error
 	if err != nil {
 		return result, err
 	}
-	index := make(map[string]attachmentRecord, len(mapping.Attachments))
-	for _, record := range mapping.Attachments {
-		index[attachmentKey(record.TicketID, record.Filename)] = record
-	}
+	target := TargetKey(project)
+	mapping.forTarget(target)
+	index := mapping.index()
 
 	tickets, err := utils.ReadFilesFromDir(filepath.Join(cfg.ExportOptions.ExportDir, "tickets"), ".json", os.Stderr)
 	if err != nil {
@@ -112,6 +118,7 @@ func ImportAttachments(client *gitlab.Client, cfg *config.Config) (Result, error
 				Filename: attachment.Filename,
 				URL:      uploaded.URL,
 				Markdown: uploaded.Markdown,
+				Target:   target,
 			}
 			mapping.Attachments = append(mapping.Attachments, record)
 			index[key] = record
@@ -136,8 +143,7 @@ func ImportAttachments(client *gitlab.Client, cfg *config.Config) (Result, error
 			slog.Error("Skipping attachment links", "ticket", ticket.ID, "errorMsg", err)
 			continue
 		}
-		section := attachmentSection(ticket, index, referencedAttachments(issue.Description))
-		description := resolveAttachmentRefs(issue.Description, ticket, index) + section
+		description := linkAttachments(issue.Description, ticket, index)
 		if description == issue.Description {
 			continue
 		}
@@ -163,6 +169,44 @@ func ImportAttachments(client *gitlab.Client, cfg *config.Config) (Result, error
 
 func attachmentKey(ticketID int64, filename string) string {
 	return fmt.Sprintf("%d|%s", ticketID, filename)
+}
+
+const attachmentsHeading = "\n\n## Attachments\n\n"
+
+// linkAttachments links the ticket's uploaded attachments in its description:
+// where the text refers to them, and otherwise in a section at the end. What is
+// already linked stays as it is, so a rerun changes nothing.
+func linkAttachments(description string, ticket ticketWithAttachments, index map[string]attachmentRecord) string {
+	skip := referencedAttachments(description)
+	description = resolveAttachmentRefs(description, ticket, index)
+	for _, attachment := range ticket.Attachments {
+		if url := index[attachmentKey(ticket.ID, attachment.Filename)].URL; url != "" && strings.Contains(description, url) {
+			skip[attachment.Filename] = true
+		}
+	}
+	section := attachmentSection(ticket, index, skip)
+	if section != "" && strings.Contains(description, attachmentsHeading) {
+		return description + "\n" + strings.TrimPrefix(section, attachmentsHeading)
+	}
+	return description + section
+}
+
+// loadAttachmentIndex returns what is already uploaded to the target, by key.
+func loadAttachmentIndex(cfg *config.Config, target string) (map[string]attachmentRecord, error) {
+	mapping, err := loadAttachmentMapping(filepath.Join(cfg.ExportOptions.ExportDir, "trac-attachments.json"))
+	if err != nil {
+		return nil, err
+	}
+	mapping.forTarget(target)
+	return mapping.index(), nil
+}
+
+func (m *attachmentMapping) index() map[string]attachmentRecord {
+	index := make(map[string]attachmentRecord, len(m.Attachments))
+	for _, record := range m.Attachments {
+		index[attachmentKey(record.TicketID, record.Filename)] = record
+	}
+	return index
 }
 
 // resolveAttachmentRefs rewrites Trac's inline attachment references
@@ -241,7 +285,7 @@ func attachmentSection(ticket ticketWithAttachments, index map[string]attachment
 	if len(lines) == 0 {
 		return ""
 	}
-	return "\n\n## Attachments\n\n" + strings.Join(lines, "\n")
+	return attachmentsHeading + strings.Join(lines, "\n")
 }
 
 func loadAttachmentMapping(path string) (*attachmentMapping, error) {
@@ -260,7 +304,7 @@ func loadAttachmentMapping(path string) (*attachmentMapping, error) {
 }
 
 func saveAttachmentMapping(path string, mapping *attachmentMapping) error {
-	data, err := json.MarshalIndent(mapping, "", "  ")
+	data, err := json.MarshalIndent(attachmentMapping{Attachments: slices.Concat(mapping.others, mapping.Attachments)}, "", "  ")
 	if err != nil {
 		return fmt.Errorf("encode attachment mapping: %w", err)
 	}

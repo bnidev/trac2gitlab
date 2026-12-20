@@ -78,20 +78,45 @@ func ImportIssues(client *gitlab.Client, config *config.Config) (Result, error) 
 	}
 	result.Total = len(issues)
 
+	milestones, err := loadIssueMilestones(client, project.ID)
+	if err != nil {
+		return result, err
+	}
+
+	attachments, err := loadAttachmentIndex(config, TargetKey(project))
+	if err != nil {
+		return result, err
+	}
+
 	for _, issueData := range issues {
-		flat, err := ConvertToFlatIssue(issueData, client, project.ID, labelOpts)
+		flat, err := ConvertToFlatIssue(issueData, milestones.id, labelOpts)
 		if err != nil {
 			result.fail(err)
 			slog.Error("Skipping issue", "errorMsg", err)
 			continue
 		}
-		flat.Title = refs.Rewrite(flat.Title)
-		flat.Description = refs.Rewrite(flat.Description)
+		fullTitle := issueTitle(refs, flat.Title)
+		flat.Title = shortTitle(fullTitle)
+		flat.Description = escapeQuickActions(refs.Rewrite(flat.Description))
+		if flat.Title != fullTitle {
+			slog.Warn("Title is too long for GitLab; the full title goes into the description", "ID", flat.ID)
+			flat.Description = strings.TrimSpace("**Full title:** " + fullTitle + "\n\n" + flat.Description)
+		}
 		authorID := int64(0)
 		if users != nil {
 			authorID = ResolveAuthor(users, resolver, flat.Reporter)
 		}
 		flat.Description = withAuthorFooter(flat.Description, flat.Reporter, flat.CreatedAt, authorID)
+		// Attachments uploaded by an earlier run are part of the description, so
+		// a rerun does not take their links out and put them back.
+		var ticket ticketWithAttachments
+		if err := json.Unmarshal(issueData, &ticket); err != nil {
+			result.fail(err)
+			slog.Error("Skipping issue", "ID", flat.ID, "errorMsg", err)
+			continue
+		}
+		// GitLab strips blank space at the end, which would otherwise differ here.
+		flat.Description = linkAttachments(strings.TrimRight(flat.Description, " \t\r\n"), ticket, attachments)
 
 		existingIssue, err := client.GetIssue(project.ID, flat.ID)
 		if err != nil {
@@ -105,6 +130,11 @@ func ImportIssues(client *gitlab.Client, config *config.Config) (Result, error) 
 			// Create as the admin client: only admin/owner can set IID and CreatedAt.
 			// Author attribution is fixed by the patch pass.
 			if err := ensureLabels(client, project.ID, flat.Labels, config); err != nil {
+				result.fail(err)
+				slog.Error("Skipping issue", "ID", flat.ID, "errorMsg", err)
+				continue
+			}
+			if err := milestones.open(flat.MileStoneID); err != nil {
 				result.fail(err)
 				slog.Error("Skipping issue", "ID", flat.ID, "errorMsg", err)
 				continue
@@ -159,20 +189,30 @@ func ImportIssues(client *gitlab.Client, config *config.Config) (Result, error) 
 			updateOpts.Title = &flat.Title
 			needsUpdate = true
 		}
-		if existingIssue.Description != flat.Description {
+		// GitLab strips blank space around a description.
+		if strings.TrimSpace(existingIssue.Description) != strings.TrimSpace(flat.Description) {
 			updateOpts.Description = &flat.Description
 			needsUpdate = true
 		}
 		// INFO: Re-Opening/Closing issues will show up as updates in other GitLab issues (thus their updated_at will change)
-		if existingIssue.State != "closed" && flat.Status == "closed" {
-			stateEvent := "close"
-			updateOpts.StateEvent = &stateEvent
-			needsUpdate = true
-		}
-		if existingIssue.State == "closed" && flat.Status != "closed" {
-			stateEvent := "reopen"
-			updateOpts.StateEvent = &stateEvent
-			needsUpdate = true
+		if (existingIssue.State == "closed") != (flat.Status == "closed") {
+			newer, err := client.IssueStateChangedAfter(project.ID, flat.ID, *flat.UpdatedAt)
+			if err != nil {
+				err = fmt.Errorf("read the history of issue %d: %w", flat.ID, err)
+				result.fail(err)
+				slog.Error("Skipping issue", "ID", flat.ID, "errorMsg", err)
+				continue
+			}
+			if newer {
+				slog.Warn("Keeping the issue as it is: it was closed or reopened in GitLab after the last change in Trac", "ID", flat.ID, "state", existingIssue.State)
+			} else {
+				stateEvent := "reopen"
+				if flat.Status == "closed" {
+					stateEvent = "close"
+				}
+				updateOpts.StateEvent = &stateEvent
+				needsUpdate = true
+			}
 		}
 		if existingIssue.Milestone == nil || existingIssue.Milestone.ID != flat.MileStoneID {
 			if flat.MileStoneID != 0 {
@@ -199,6 +239,13 @@ func ImportIssues(client *gitlab.Client, config *config.Config) (Result, error) 
 		if needsUpdate {
 			slog.Debug("Updating existing issue", "ID", flat.ID, "Title", flat.Title)
 			updateOpts.UpdatedAt = flat.UpdatedAt
+			if updateOpts.MilestoneID != nil {
+				if err := milestones.open(flat.MileStoneID); err != nil {
+					result.fail(err)
+					slog.Error("Skipping issue", "ID", flat.ID, "errorMsg", err)
+					continue
+				}
+			}
 			if _, err := client.UpdateIssue(config.GitLab.ProjectID, flat.ID, updateOpts); err != nil {
 				result.fail(err)
 				slog.Error("Failed to update issue", "ID", flat.ID, "errorMsg", err)
@@ -210,6 +257,10 @@ func ImportIssues(client *gitlab.Client, config *config.Config) (Result, error) 
 		result.Completed++
 	}
 
+	if err := milestones.closeAgain(); err != nil {
+		result.fail(err)
+		slog.Error("Failed to restore milestones", "errorMsg", err)
+	}
 	warnUnresolvedChangesets(refs)
 	return result, nil
 }
@@ -251,7 +302,7 @@ type IssueFlat struct {
 	Labels      []string
 }
 
-func ConvertToFlatIssue(data []byte, client *gitlab.Client, projectID any, labelOpts labels.Options) (*IssueFlat, error) {
+func ConvertToFlatIssue(data []byte, milestoneID func(title string) int64, labelOpts labels.Options) (*IssueFlat, error) {
 	var raw IssueRaw
 	if err := json.Unmarshal(data, &raw); err != nil {
 		return nil, fmt.Errorf("unmarshal raw issue: %w", err)
@@ -267,15 +318,6 @@ func ConvertToFlatIssue(data []byte, client *gitlab.Client, projectID any, label
 		return nil, fmt.Errorf("parse UpdatedAt: %w", err)
 	}
 
-	milestone, err := client.GetMilestoneByName(projectID, raw.Attributes.Milestone)
-
-	var milestoneID int64
-	if err != nil || milestone == nil {
-		milestoneID = 0
-	} else {
-		milestoneID = milestone.ID
-	}
-
 	flat := &IssueFlat{
 		ID:          int64(raw.ID),
 		Title:       raw.Attributes.Summary,
@@ -285,7 +327,7 @@ func ConvertToFlatIssue(data []byte, client *gitlab.Client, projectID any, label
 		Owner:       raw.Attributes.Owner,
 		Description: raw.Attributes.Description,
 		Status:      raw.Attributes.Status,
-		MileStoneID: milestoneID,
+		MileStoneID: milestoneID(raw.Attributes.Milestone),
 		Labels: labelOpts.Names(map[string]string{
 			"status":     raw.Attributes.Status,
 			"type":       raw.Attributes.Type,

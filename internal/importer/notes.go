@@ -8,6 +8,7 @@ import (
 	"log/slog"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"time"
 
@@ -30,10 +31,20 @@ type noteRecord struct {
 	Author    string    `json:"author"`
 	AuthorID  int64     `json:"author_id,omitempty"`
 	CreatedAt time.Time `json:"created_at"`
+	Target    string    `json:"target,omitempty"`
 }
 
 type noteMapping struct {
 	Notes []noteRecord `json:"notes"`
+	// others are records of other GitLab projects, kept for a later run there.
+	others []noteRecord
+}
+
+func (m *noteMapping) forTarget(target string) {
+	m.Notes, m.others = SplitByTarget(m.Notes, target, func(r noteRecord) string { return r.Target })
+	// Older versions recorded comments GitLab had swallowed as a command, without
+	// a note ID. They were never stored, so import them again.
+	m.Notes = slices.DeleteFunc(m.Notes, func(r noteRecord) bool { return r.NoteID == 0 })
 }
 
 func ImportNotes(client *gitlab.Client, cfg *config.Config) (Result, error) {
@@ -64,9 +75,21 @@ func ImportNotes(client *gitlab.Client, cfg *config.Config) (Result, error) {
 	if err != nil {
 		return result, err
 	}
+	target := TargetKey(project)
+	noteMap.forTarget(target)
 	existing := make(map[string]bool, len(noteMap.Notes))
 	for _, record := range noteMap.Notes {
 		existing[record.Key] = true
+	}
+
+	// Ask GitLab for notes only where an issue has some: on a first run none do.
+	issues, err := client.ListProjectIssues(project.ID)
+	if err != nil {
+		return result, fmt.Errorf("list issues: %w", err)
+	}
+	hasNotes := make(map[int64]bool, len(issues))
+	for _, issue := range issues {
+		hasNotes[issue.IID] = issue.UserNotesCount > 0
 	}
 
 	tickets, err := utils.ReadFilesFromDir(filepath.Join(cfg.ExportOptions.ExportDir, "tickets"), ".json", os.Stderr)
@@ -96,6 +119,7 @@ func ImportNotes(client *gitlab.Client, cfg *config.Config) (Result, error) {
 	}
 
 	for _, ticket := range parsed {
+		stored := storedNotes{client: client, projectID: project.ID, issueIID: ticket.ID, loaded: !hasNotes[ticket.ID]}
 		for i, comment := range ticket.Comments {
 			if comment.Time.IsZero() {
 				continue
@@ -116,29 +140,64 @@ func ImportNotes(client *gitlab.Client, cfg *config.Config) (Result, error) {
 				continue
 			}
 
-			body = refs.Rewrite(body)
+			body = escapeQuickActions(refs.Rewrite(body))
 			authorID := ResolveAuthor(users, resolver, comment.Author)
+			plain := body
+			footer := fmt.Sprintf("\n\n---\n_Originally by %s at %s_", comment.Author, comment.Time.Format(time.RFC3339))
 			if authorID == 0 {
-				body += fmt.Sprintf("\n\n---\n_Originally by %s at %s_", comment.Author, comment.Time.Format(time.RFC3339))
+				body += footer
 			}
 
-			note, err := client.CreateIssueNote(project.ID, ticket.ID, &gitlab.CreateIssueNoteOptions{
-				Body:      &body,
-				CreatedAt: &comment.Time,
-			})
+			// Imported before with other text, for example converted by an older
+			// version: change that note instead of adding a second one.
+			if record := noteMap.sameComment(ticket.ID, comment.Time, comment.Author); record != nil {
+				if err := client.UpdateIssueNote(project.ID, ticket.ID, record.NoteID, body); err != nil {
+					result.fail(err)
+					slog.Error("Failed to update note", "ticket", ticket.ID, "index", i, "errorMsg", err)
+					continue
+				}
+				record.Key, record.AuthorID = key, authorID
+				existing[key] = true
+				if err := saveNoteMapping(notesPath, noteMap); err != nil {
+					result.fail(err)
+					return result, err
+				}
+				result.Completed++
+				continue
+			}
+
+			// A run that died, or lost GitLab's answer, can leave a note that was
+			// never recorded. Take it over instead of creating it again.
+			noteID, err := stored.find(comment.Time, plain, plain+footer)
 			if err != nil {
 				result.fail(err)
-				slog.Error("Failed to create note", "ticket", ticket.ID, "index", i, "errorMsg", err)
+				slog.Error("Failed to look up notes", "ticket", ticket.ID, "errorMsg", err)
 				continue
+			}
+			if noteID == 0 {
+				note, err := client.CreateIssueNote(project.ID, ticket.ID, &gitlab.CreateIssueNoteOptions{
+					Body:      &body,
+					CreatedAt: &comment.Time,
+				})
+				if err == nil && note.ID == 0 {
+					err = fmt.Errorf("ticket %d: GitLab accepted comment %d but stored no note", ticket.ID, i+1)
+				}
+				if err != nil {
+					result.fail(err)
+					slog.Error("Failed to create note", "ticket", ticket.ID, "index", i, "errorMsg", err)
+					continue
+				}
+				noteID = note.ID
 			}
 
 			noteMap.Notes = append(noteMap.Notes, noteRecord{
 				Key:       key,
 				TicketID:  ticket.ID,
-				NoteID:    note.ID,
+				NoteID:    noteID,
 				Author:    comment.Author,
 				AuthorID:  authorID,
 				CreatedAt: comment.Time,
+				Target:    target,
 			})
 			existing[key] = true
 			if err := saveNoteMapping(notesPath, noteMap); err != nil {
@@ -151,6 +210,54 @@ func ImportNotes(client *gitlab.Client, cfg *config.Config) (Result, error) {
 
 	warnUnresolvedChangesets(refs)
 	return result, nil
+}
+
+// sameComment returns the record of a comment whose text has changed since it
+// was imported. Ticket, time and author identify a comment in Trac.
+func (m *noteMapping) sameComment(ticketID int64, at time.Time, author string) *noteRecord {
+	for i := range m.Notes {
+		r := &m.Notes[i]
+		if r.TicketID == ticketID && r.CreatedAt.Equal(at) && r.Author == author {
+			return r
+		}
+	}
+	return nil
+}
+
+// storedNotes reads an issue's notes from GitLab once, when first needed.
+type storedNotes struct {
+	client    *gitlab.Client
+	projectID any
+	issueIID  int64
+	loaded    bool
+	notes     []*gitlab.Note
+}
+
+// find returns the ID of a note with that time and one of the texts, or 0.
+func (s *storedNotes) find(at time.Time, bodies ...string) (int64, error) {
+	if !s.loaded {
+		notes, err := s.client.ListIssueNotes(s.projectID, s.issueIID)
+		if err != nil {
+			return 0, fmt.Errorf("list notes of issue %d: %w", s.issueIID, err)
+		}
+		s.notes, s.loaded = notes, true
+	}
+	for _, note := range s.notes {
+		if note.System || note.CreatedAt == nil || note.CreatedAt.Sub(at).Abs() >= time.Second {
+			continue
+		}
+		for _, body := range bodies {
+			if sameNoteText(note.Body, body) {
+				return note.ID, nil
+			}
+		}
+	}
+	return 0, nil
+}
+
+func sameNoteText(a, b string) bool {
+	clean := func(s string) string { return strings.TrimSpace(strings.ReplaceAll(s, "\r\n", "\n")) }
+	return clean(a) == clean(b)
 }
 
 func ResolveAuthor(users *identity.Mapping, resolver *identity.Resolver, author string) int64 {
@@ -219,7 +326,7 @@ func loadNoteMapping(path string) (*noteMapping, error) {
 }
 
 func saveNoteMapping(path string, mapping *noteMapping) error {
-	data, err := json.MarshalIndent(mapping, "", "  ")
+	data, err := json.MarshalIndent(noteMapping{Notes: slices.Concat(mapping.others, mapping.Notes)}, "", "  ")
 	if err != nil {
 		return fmt.Errorf("encode note mapping: %w", err)
 	}

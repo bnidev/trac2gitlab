@@ -7,9 +7,11 @@ import (
 	"log/slog"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 
 	"github.com/bnidev/trac2gitlab/internal/config"
+	"github.com/bnidev/trac2gitlab/internal/references"
 	"github.com/bnidev/trac2gitlab/pkg/gitlab"
 	"github.com/bnidev/trac2gitlab/pkg/trac"
 )
@@ -62,6 +64,7 @@ func ImportWiki(client *gitlab.Client, cfg *config.Config) (Result, error) {
 	if err != nil {
 		return result, err
 	}
+	attachmentMap.forTarget(TargetKey(project))
 	attachmentIndex := make(map[string]wikiAttachmentRecord, len(attachmentMap.Attachments))
 	for _, record := range attachmentMap.Attachments {
 		attachmentIndex[wikiAttachmentKey(record.Page, record.Filename)] = record
@@ -90,7 +93,7 @@ func ImportWiki(client *gitlab.Client, cfg *config.Config) (Result, error) {
 		body := wikiContent(string(content)+section, page.Meta)
 		body = refs.Rewrite(body)
 
-		if current, ok := bySlug[strings.ToLower(name)]; ok {
+		if current, ok := bySlug[WikiSlugKey(name)]; ok {
 			if current.Content == body {
 				result.Completed++
 				continue
@@ -124,6 +127,14 @@ func ImportWiki(client *gitlab.Client, cfg *config.Config) (Result, error) {
 
 	warnUnresolvedChangesets(refs)
 	return result, nil
+}
+
+// wikiFooterMark is in the footer of every imported page with an author or date.
+const wikiFooterMark = " (Trac version "
+
+// WikiSlugKey is the key a Trac page name has in an index of GitLab slugs.
+func WikiSlugKey(name string) string {
+	return strings.ToLower(references.Slug(name))
 }
 
 // wikiBySlug indexes existing wiki pages by slug. GitLab humanizes the page
@@ -192,7 +203,7 @@ func wikiContent(content string, meta trac.WikiPage) string {
 	if len(footer) == 0 {
 		return content
 	}
-	return strings.TrimRight(content, "\n") + "\n\n---\n_" + strings.Join(footer, " ") + fmt.Sprintf(" (Trac version %d)_\n", meta.Version)
+	return strings.TrimRight(content, "\n") + "\n\n---\n_" + strings.Join(footer, " ") + fmt.Sprintf("%s%d)_\n", wikiFooterMark, meta.Version)
 }
 
 type wikiAttachmentRecord struct {
@@ -200,10 +211,18 @@ type wikiAttachmentRecord struct {
 	Filename string `json:"filename"`
 	URL      string `json:"url"`
 	Markdown string `json:"markdown"`
+	Target   string `json:"target,omitempty"`
 }
 
 type wikiAttachmentMapping struct {
 	Attachments []wikiAttachmentRecord `json:"attachments"`
+	others      []wikiAttachmentRecord // see noteMapping.others
+	target      string
+}
+
+func (m *wikiAttachmentMapping) forTarget(target string) {
+	m.target = target
+	m.Attachments, m.others = SplitByTarget(m.Attachments, target, func(r wikiAttachmentRecord) string { return r.Target })
 }
 
 func uploadWikiAttachments(client *gitlab.Client, projectID any, cfg *config.Config, page string, attachments []trac.Attachment, mapping *wikiAttachmentMapping, index map[string]wikiAttachmentRecord, mappingPath string) (string, error) {
@@ -233,6 +252,7 @@ func uploadWikiAttachments(client *gitlab.Client, projectID any, cfg *config.Con
 			Filename: attachment.Filename,
 			URL:      uploaded.Link.URL,
 			Markdown: uploaded.Link.Markdown,
+			Target:   mapping.target,
 		}
 		mapping.Attachments = append(mapping.Attachments, record)
 		index[key] = record
@@ -294,7 +314,7 @@ func loadWikiAttachmentMapping(path string) (*wikiAttachmentMapping, error) {
 }
 
 func saveWikiAttachmentMapping(path string, mapping *wikiAttachmentMapping) error {
-	data, err := json.MarshalIndent(mapping, "", "  ")
+	data, err := json.MarshalIndent(wikiAttachmentMapping{Attachments: slices.Concat(mapping.others, mapping.Attachments)}, "", "  ")
 	if err != nil {
 		return fmt.Errorf("encode wiki attachment mapping: %w", err)
 	}

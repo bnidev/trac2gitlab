@@ -31,7 +31,8 @@ func (p Progress) emit(format string, args ...any) {
 var ErrPhaseFailures = errors.New("migration completed with errors; see state/migration.yaml")
 
 // Export runs the read-only Trac export into the configured export dir.
-// Any phase failure stops the export and is returned.
+// A failed step or object does not stop the rest, but the export then returns
+// an error and is recorded as incomplete in state/export.yaml.
 func Export(cfg *config.Config, progress Progress) error {
 	client, err := trac.NewTracClient(cfg)
 	if err != nil {
@@ -44,7 +45,10 @@ func Export(cfg *config.Config, progress Progress) error {
 		return fmt.Errorf("trac plugin version validation: %w", err)
 	}
 
-	start := time.Now()
+	start := time.Now().UTC()
+	if err := state.SaveExport(cfg.ProjectDir, state.Export{Status: state.StatusRunning, StartedAt: start}); err != nil {
+		return err
+	}
 	steps := []struct {
 		name    string
 		enabled bool
@@ -56,15 +60,30 @@ func Export(cfg *config.Config, progress Progress) error {
 		{"wiki", cfg.ExportOptions.IncludeWiki, func() error { return exporter.ExportWiki(client, cfg) }},
 		{"users", cfg.ExportOptions.IncludeUsers, func() error { return exporter.ExportUsers(client, cfg) }},
 	}
+	var errs []error
 	for _, s := range steps {
 		if !s.enabled {
 			continue
 		}
 		progress.emit("exporting %s", s.name)
 		if err := s.fn(); err != nil {
-			return fmt.Errorf("export %s: %w", s.name, err)
+			errs = append(errs, fmt.Errorf("export %s: %w", s.name, err))
+			progress.emit("export %s incomplete: %v", s.name, err)
+			continue
 		}
 		progress.emit("exported %s", s.name)
+	}
+	exportErr := errors.Join(errs...)
+	now := time.Now().UTC()
+	record := state.Export{Status: state.StatusCompleted, StartedAt: start, FinishedAt: &now}
+	if exportErr != nil {
+		record.Status, record.Error = state.StatusFailed, exportErr.Error()
+	}
+	if err := state.SaveExport(cfg.ProjectDir, record); err != nil {
+		return errors.Join(exportErr, err)
+	}
+	if exportErr != nil {
+		return exportErr
 	}
 	slog.Info("Export completed successfully", "duration", time.Since(start))
 	return nil
@@ -111,6 +130,20 @@ func Migrate(cfg *config.Config, progress Progress) (*state.Migration, error) {
 	if err := client.ValidateGitLab(); err != nil {
 		return nil, fmt.Errorf("GitLab validation failed: %w", err)
 	}
+	// Before anything is written: never overwrite content that is not ours.
+	existing, err := client.ListProjectIssues(cfg.GitLab.ProjectID)
+	if err != nil {
+		return nil, fmt.Errorf("list target issues: %w", err)
+	}
+	present, err := importer.CheckTarget(client, cfg, cfg.GitLab.ProjectID, existing)
+	if err != nil {
+		return nil, err
+	}
+	if present == 0 && !cfg.DryRun {
+		if err := importer.RetireUntaggedRecords(cfg); err != nil {
+			return nil, err
+		}
+	}
 
 	statePath := filepath.Join(cfg.ProjectDir, "state", "migration.yaml")
 	run, err := state.Load(statePath)
@@ -148,16 +181,18 @@ func Migrate(cfg *config.Config, progress Progress) (*state.Migration, error) {
 			return run, err
 		}
 		result, err := p.fn()
+		if err != nil && result.Failed == 0 { // the phase stopped, so it did not complete
+			result.Failed = 1
+			result.Errors = append(result.Errors, err.Error())
+		}
 		run.FinishPhase(p.name, result.Total, result.Completed, result.Failed, result.Skipped, result.Errors)
 		switch {
 		case err != nil:
 			failed = true
-			run.Status = state.StatusFailed
 			slog.Error("Phase failed", "phase", p.name, "errorMsg", err)
 			progress.emit("phase %s failed: %v", p.name, err)
 		case result.Failed > 0:
 			failed = true
-			run.Status = state.StatusFailed
 			slog.Warn("Phase completed with errors", "phase", p.name, "failed", result.Failed)
 		}
 		if result.Skipped > 0 {
@@ -169,7 +204,7 @@ func Migrate(cfg *config.Config, progress Progress) (*state.Migration, error) {
 		progress.emit("phase %s: %d/%d completed, %d failed, %d skipped", p.name, result.Completed, result.Total, result.Failed, result.Skipped)
 	}
 
-	run.Finish()
+	run.Finish(failed)
 	if err := run.Save(statePath); err != nil {
 		return run, err
 	}

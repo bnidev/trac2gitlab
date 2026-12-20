@@ -19,6 +19,12 @@ func (c *Client) CreateIssueNote(projectID any, issueIID int64, opts *gitlab_cli
 	return note, nil
 }
 
+// UpdateIssueNote replaces the text of a note.
+func (c *Client) UpdateIssueNote(projectID any, issueIID, noteID int64, body string) error {
+	_, _, err := c.git.Notes.UpdateIssueNote(projectID, issueIID, noteID, &gitlab_client.UpdateIssueNoteOptions{Body: &body})
+	return err
+}
+
 // ListIssueNotes lists all notes on a project issue, following pagination.
 func (c *Client) ListIssueNotes(projectID any, issueIID int64) ([]*Note, error) {
 	var all []*Note

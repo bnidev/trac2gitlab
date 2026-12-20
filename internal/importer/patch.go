@@ -38,6 +38,11 @@ func BuildAuthorPatch(cfg *config.Config, client *gitlab.Client) ([]AuthorPatchR
 	if err != nil {
 		return nil, nil, err
 	}
+	project, err := client.GetProject(cfg.GitLab.ProjectID)
+	if err != nil {
+		return nil, nil, err
+	}
+	noteMap.forTarget(TargetKey(project))
 	for _, record := range noteMap.Notes {
 		authorID := ResolveAuthor(users, resolver, record.Author)
 		if authorID == 0 {
