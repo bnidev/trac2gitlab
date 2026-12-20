@@ -3,6 +3,7 @@ package utils
 import (
 	"fmt"
 	"regexp"
+	"slices"
 	"strings"
 	"time"
 )
@@ -25,6 +26,9 @@ func ConvertTracToMarkdown(input string) (string, []string) {
 
 	// Code is taken out first, so no rule below can change it.
 	// Multiline code blocks: {{{#!lang\n...\n}}}, closed or unclosed.
+	// #!div and #!span blocks only wrap wiki text: the wrapper goes, the text
+	// stays and is converted like the rest.
+	input = unwrapBlocks(input, warn)
 	var code codeStore
 	input = convertCodeBlocks(input, code.keep)
 	blocks := len(code)
@@ -117,7 +121,10 @@ var (
 	reTracEscape   = regexp.MustCompile(`(^|\s)!(\w)`)
 	reListItem     = regexp.MustCompile(`^( *)([*-]|\d+\.|[a-zA-Z]\.|[ivxIVX]{1,5}\.)[ \t]+(.*)$`)
 	reLetterMarker = regexp.MustCompile(`^[a-zA-Z]+\.$`)
-	reTOCMacro     = regexp.MustCompile(`\[\[(TOC|PageOutline)(?:\(([^)]*)\))?\]\]`)
+	// {{{#!name args}}} opening a block, on one line or with #!name on the next.
+	reWrapperOpen   = regexp.MustCompile(`^\s*{{{\s*#!(\w+)((?:\s.*)?)$`)
+	reProcessorLine = regexp.MustCompile(`^\s*#!(\w+)((?:\s.*)?)$`)
+	reTOCMacro      = regexp.MustCompile(`\[\[(TOC|PageOutline)(?:\(([^)]*)\))?\]\]`)
 	// = Heading =, with optional closing equals signs and an explicit anchor.
 	reHeading       = regexp.MustCompile(`(?m)^(={1,6})[ \t]*(.+?)[ \t]*(\r?)$`)
 	reHeadingAnchor = regexp.MustCompile(`[ \t]+(#\S+)$`)
@@ -197,6 +204,95 @@ func convertTableOfContents(input string, keep func(string) string, warn func(st
 		return keep("[[_TOC_]]")
 	})
 }
+
+// wrapperGone marks a line of a removed block wrapper. NUL is not valid in
+// Trac text, which comes over XML-RPC.
+const wrapperGone = "\x00"
+
+// unwrapBlocks removes {{{#!div ...}}} and {{{#!span ...}}} wrappers and keeps
+// their content. Their attributes (style, class) have no Markdown form and are
+// dropped with a warning. Blocks are counted line by line, so code and other
+// blocks inside a wrapper, and wrappers inside code, stay as they are. Another
+// block with attributes, such as {{{#!td style="..."}}}, is kept with a warning.
+func unwrapBlocks(input string, warn func(string, ...any)) string {
+	if !strings.Contains(input, "#!") {
+		return input
+	}
+	const (
+		wrapper = iota
+		code
+	)
+	var stack []int
+	lines := strings.Split(input, "\n")
+	for i := 0; i < len(lines); i++ {
+		line := strings.TrimSuffix(lines[i], "\r")
+		inCode := slices.Contains(stack, code)
+		name, attrs, next := "", "", i
+		if m := reWrapperOpen.FindStringSubmatch(line); m != nil {
+			name, attrs = m[1], m[2]
+		} else if strings.TrimSpace(line) == "{{{" && i+1 < len(lines) {
+			if m := reProcessorLine.FindStringSubmatch(strings.TrimSuffix(lines[i+1], "\r")); m != nil {
+				name, attrs, next = m[1], m[2], i+1
+			}
+		}
+		if strings.Contains(attrs, "}}}") {
+			name = "" // a one-line block: {{{#!div text}}}
+		}
+		switch {
+		case name != "" && !inCode && (name == "div" || name == "span"):
+			if attrs = strings.TrimSpace(attrs); attrs != "" {
+				warn("#!%s attributes dropped, content kept: %s", name, attrs)
+			}
+			for ; i <= next; i++ {
+				lines[i] = wrapperGone
+			}
+			i--
+			stack = append(stack, wrapper)
+		case name != "" && strings.TrimSpace(attrs) != "" && !inCode:
+			warn("{{{#!%s%s block kept as it is: it has no Markdown form", name, attrs)
+			stack = append(stack, code)
+		case strings.HasPrefix(strings.TrimSpace(line), "}}}") && len(stack) > 0:
+			top := stack[len(stack)-1]
+			stack = stack[:len(stack)-1]
+			if top == wrapper {
+				if rest := strings.TrimSpace(strings.TrimPrefix(strings.TrimSpace(line), "}}}")); rest != "" {
+					lines[i] = rest
+				} else {
+					lines[i] = wrapperGone
+				}
+			}
+		case opensBlock(line):
+			stack = append(stack, code)
+		}
+	}
+	return dropWrapperLines(lines)
+}
+
+// opensBlock reports whether a {{{ on the line is left open at its end.
+func opensBlock(line string) bool {
+	open := strings.LastIndex(line, "{{{")
+	return open >= 0 && !strings.Contains(line[open:], "}}}")
+}
+
+// dropWrapperLines removes the lines of removed wrappers. One becomes a blank
+// line where it parted two blocks of text, so they do not run together.
+func dropWrapperLines(lines []string) string {
+	out := make([]string, 0, len(lines))
+	for i, line := range lines {
+		if line != wrapperGone {
+			out = append(out, line)
+			continue
+		}
+		atEdge := len(out) == 0 || i == len(lines)-1
+		if atEdge || isBlank(out[len(out)-1]) || isBlank(lines[i+1]) || lines[i+1] == wrapperGone {
+			continue
+		}
+		out = append(out, "")
+	}
+	return strings.Join(out, "\n")
+}
+
+func isBlank(line string) bool { return strings.TrimSpace(line) == "" }
 
 // convertCodeBlocks turns Trac {{{ ... }}} blocks into fenced code. Trac emits
 // code to the end of the page when the block is never closed, so the unclosed

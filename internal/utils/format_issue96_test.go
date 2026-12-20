@@ -83,3 +83,45 @@ func TestConvertTableOfContents(t *testing.T) {
 		"in table":           {in: "||[[TOC]]||", want: "| [[_TOC_]] |\n| --- |"},
 	})
 }
+
+func TestConvertWrapperBlocks(t *testing.T) {
+	runConversionCases(t, map[string]conversionCase{
+		"div with style": {in: "{{{#!div style=\"color: red\"\n'''Note''' text\n}}}", want: "**Note** text", warnings: 1},
+		"div no attrs":   {in: "{{{#!div\ninside\n}}}", want: "inside"},
+		"span":           {in: "{{{#!span class=\"x\"\nword\n}}}", want: "word", warnings: 1},
+		"processor next line": {
+			in: "{{{\n#!div class=\"important\"\ntext\n}}}", want: "text", warnings: 1,
+		},
+		"paragraphs kept apart": {
+			in:   "before\n{{{#!div style=\"a\"\ninside\n}}}\nafter",
+			want: "before\n\ninside\n\nafter", warnings: 1,
+		},
+		"blank lines not doubled": {
+			in:   "before\n\n{{{#!div\n\ninside\n\n}}}\n\nafter",
+			want: "before\n\n\ninside\n\n\nafter",
+		},
+		"nested divs": {
+			in:   "{{{#!div style=\"a\"\n{{{#!div style=\"b\"\ninner\n}}}\nouter\n}}}",
+			want: "inner\n\nouter", warnings: 2,
+		},
+		"code inside div": {
+			in:   "{{{#!div style=\"a\"\n{{{#!sh\necho }}} '''x'''\n}}}\n}}}",
+			want: "```sh\necho }}} '''x'''\n```", warnings: 1,
+		},
+		"plain code inside div": {
+			in:   "{{{#!div\n{{{\n= not heading =\n}}}\n* item\n}}}",
+			want: "```\n= not heading =\n```\n* item",
+		},
+		"unclosed div": {in: "{{{#!div style=\"a\"\nrest of page", want: "rest of page", warnings: 1},
+		"div in code":  {in: "{{{\n{{{#!div style=\"a\"\n}}}", want: "```\n{{{#!div style=\"a\"\n```"},
+		"windows lines": {
+			in: "a\r\n{{{#!div style=\"x\"\r\nb\r\n}}}\r\nc", want: "a\r\n\nb\r\n\nc", warnings: 1,
+		},
+		"other block with attributes": {
+			in:   "{{{#!td style=\"x\"\ncell\n}}}",
+			want: "{{{#!td style=\"x\"\ncell\n}}}", warnings: 1,
+		},
+		"one line block":       {in: "{{{#!div x}}} y", want: "`#!div x` y"},
+		"code block unchanged": {in: "{{{#!python\nx = 1\n}}}", want: "```python\nx = 1\n```"},
+	})
+}

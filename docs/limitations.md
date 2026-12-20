@@ -47,6 +47,9 @@ exactly stays in the text and is logged as a warning during the export.
 - `[[TOC]]` and `[[PageOutline]]` become GitLab's `[[_TOC_]]`, which takes no
   options: PageOutline options such as levels or a title are dropped.
   `[[TOC(PageA, PageB)]]`, a list of other pages, is kept as it is.
+- `{{{#!div ...}}}` and `{{{#!span ...}}}` wrappers are removed and their text
+  is kept. Their `style` and `class` attributes are dropped. Other blocks with
+  attributes, such as `{{{#!td style="..."}}}`, are kept as they are.
 
 ## Target project
 
