@@ -341,7 +341,8 @@ code,.mono,.input,.code,.log,.kv dd,.proj-name,.table .num,.counts .stat b{
 .chip-rule button:hover{background:var(--line);color:var(--ink)}
 .chip-rule.fail{background:var(--danger-bg);border-color:var(--danger-line);color:var(--danger)}
 .field .help.error{color:var(--danger);font-weight:500}
-.input[aria-invalid="true"]{border-color:var(--danger)}
+.input[aria-invalid="true"],.input[aria-invalid="true"]:focus{border-color:var(--danger)}
+.input[aria-invalid="true"]:focus{box-shadow:0 0 0 3px rgba(187,36,48,.22)}
 .note .btn{margin-left:auto;flex:none}
 
 /* Identities table */
