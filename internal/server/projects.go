@@ -3,12 +3,30 @@ package server
 import (
 	"os"
 	"path/filepath"
+	"regexp"
 	"sort"
-	"strings"
 
 	"github.com/bnidev/trac2gitlab/internal/state"
 	"gopkg.in/yaml.v3"
 )
+
+// projectNameRe is the one rule for project names. A name becomes a folder
+// under the projects root, so it must be a single plain path element: it
+// starts with a letter or digit (no ".", "..", hidden folders, or names that
+// look like flags), then letters, digits, dots, dashes and underscores. No
+// separators, spaces or non-ASCII, at most 64 characters.
+var projectNameRe = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$`)
+
+// ProjectNameRule describes projectNameRe for people. Keep it in sync with the
+// help text in web/templates/layout.html.
+const ProjectNameRule = "start with a letter or digit, then letters, digits, dots, dashes or underscores, at most 64 characters"
+
+// ValidProjectName reports whether name is an allowed project name. Creating,
+// listing and opening projects all use it, so every listed project can be
+// opened and no request can name a path outside the projects root.
+func ValidProjectName(name string) bool {
+	return projectNameRe.MatchString(name)
+}
 
 // Project summarizes one migration workspace on disk.
 type Project struct {
@@ -27,7 +45,8 @@ type Project struct {
 
 // ListProjects scans root for directories containing migration.yaml or
 // config.yaml. Missing root yields an empty list. "." itself is included when
-// it holds a config file.
+// it holds a config file. Folders whose name breaks the project name rule are
+// left out: the wizard could not open them (the CLI still can).
 func ListProjects(root string) []Project {
 	seen := map[string]bool{}
 	var out []Project
@@ -70,7 +89,7 @@ func ListProjects(root string) []Project {
 		return out
 	}
 	for _, e := range entries {
-		if !e.IsDir() || strings.HasPrefix(e.Name(), ".") {
+		if !e.IsDir() || !ValidProjectName(e.Name()) {
 			continue
 		}
 		dir := filepath.Join(root, e.Name())
@@ -92,16 +111,16 @@ func ResolveProject(root, name string) string {
 	if name == "" {
 		return projects[0].Dir
 	}
-	// Reject anything that is not a plain project name (no slashes or dots),
-	// so ?project=../../x cannot escape root. LoadProject then fails on the
-	// returned root, which the handlers already turn into a 400.
-	if !projectNameRe.MatchString(name) {
-		return root
-	}
 	for _, p := range projects {
 		if p.Name == name {
 			return p.Dir
 		}
+	}
+	// Reject anything that is not a plain project name, so ?project=../../x
+	// cannot escape root. LoadProject then fails on the returned root, which
+	// the handlers already turn into a 400.
+	if !ValidProjectName(name) {
+		return root
 	}
 	return filepath.Join(root, name)
 }

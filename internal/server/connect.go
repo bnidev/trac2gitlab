@@ -7,7 +7,6 @@ import (
 	"net/http"
 	"os"
 	"path/filepath"
-	"regexp"
 	"strconv"
 	"strings"
 
@@ -16,8 +15,6 @@ import (
 	"github.com/bnidev/trac2gitlab/pkg/trac"
 	"gopkg.in/yaml.v3"
 )
-
-var projectNameRe = regexp.MustCompile(`^[a-zA-Z0-9][a-zA-Z0-9_-]{0,63}$`)
 
 // handleCreateProject runs init for a new project directory: writes
 // migration.yaml with defaults. Secrets are never part of this.
@@ -30,8 +27,8 @@ func (s *Server) handleCreateProject(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	name := strings.TrimSpace(body.Name)
-	if !projectNameRe.MatchString(name) {
-		http.Error(w, "invalid project name: use letters, digits, dash, underscore", http.StatusBadRequest)
+	if !ValidProjectName(name) {
+		http.Error(w, "invalid project name: "+ProjectNameRule, http.StatusBadRequest)
 		return
 	}
 	dir := filepath.Join(s.Root, name)

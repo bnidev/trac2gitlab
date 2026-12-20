@@ -34,8 +34,8 @@
     </div>
     <form class="panel pad create" id="createForm" hidden>
       <label class="field">Project name
-        <input id="newProject" class="input" placeholder="e.g. acme-platform" maxlength="64" autocomplete="off" required>
-        <span class="help">Creates projects/&lt;name&gt;/ with migration.yaml. Letters, digits, dots, dashes.</span>
+        <input id="newProject" class="input" placeholder="e.g. acme-platform" maxlength="64" pattern="[A-Za-z0-9][A-Za-z0-9._\-]*" title="Start with a letter or digit, then letters, digits, dots, dashes or underscores." autocomplete="off" required>
+        <span class="help">Creates projects/&lt;name&gt;/ with migration.yaml. Start with a letter or digit, then letters, digits, dots (.), dashes (-) or underscores (_), at most 64 characters. Folders that break this rule are not listed here.</span>
       </label>
       <button class="btn primary" id="createProject" type="submit">Create project</button>
       <button class="btn" id="cancelCreate" type="button">Cancel</button>
