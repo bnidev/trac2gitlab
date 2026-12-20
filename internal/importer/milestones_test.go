@@ -59,8 +59,8 @@ func TestImportMilestonesDryRunWritesNothing(t *testing.T) {
 	if creates != 0 {
 		t.Fatalf("dry-run created %d milestone(s), want 0", creates)
 	}
-	if res.Total != 1 || res.Completed != 0 {
-		t.Fatalf("dry-run result = %+v, want Total=1 Completed=0", res)
+	if res.Total != 1 || res.Completed != 1 {
+		t.Fatalf("dry-run result = %+v, want Total=1 Completed=1", res)
 	}
 
 	cfg.DryRun = false
@@ -73,5 +73,36 @@ func TestImportMilestonesDryRunWritesNothing(t *testing.T) {
 	}
 	if res.Completed != 1 {
 		t.Fatalf("execute result = %+v, want Completed=1", res)
+	}
+}
+
+// A dry-run counts every planned milestone as done, like the other phases:
+// new ones it would create, existing ones it would update or leave alone.
+func TestImportMilestonesDryRunCountsPlanned(t *testing.T) {
+	for _, tc := range []struct {
+		name, state string // state of the target's milestone "Old"
+	}{
+		{"existing needs update", "active"}, // Trac closed it, GitLab has it open
+		{"existing unchanged", "closed"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			fake := &fakeTarget{milestoneState: tc.state}
+			client, cfg := targetFixture(t, fake.mux())
+			dir := filepath.Join(cfg.ExportOptions.ExportDir, "milestones")
+			writeFixture(t, filepath.Join(dir, "milestone-Old.json"), `{"name":"Old","completed_date":"2020-01-02T03:04:05Z"}`)
+			writeFixture(t, filepath.Join(dir, "milestone-New.json"), `{"name":"New"}`)
+
+			cfg.DryRun = true
+			res, err := ImportMilestones(client, cfg)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if res.Total != 2 || res.Completed != 2 || res.Failed != 0 {
+				t.Fatalf("dry-run result = %+v, want Total=2 Completed=2", res)
+			}
+			if fake.milestoneState != tc.state {
+				t.Fatalf("dry-run changed the milestone to %s", fake.milestoneState)
+			}
+		})
 	}
 }

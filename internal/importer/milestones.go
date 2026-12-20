@@ -130,6 +130,7 @@ func ImportMilestones(client *gitlab.Client, config *config.Config) (Result, err
 		if !milestoneExists {
 			if config.DryRun {
 				slog.Info("dry-run: would create milestone", "title", input.Name)
+				result.Completed++
 				continue
 			}
 			opts := &gitlab.MilestoneOptions{
