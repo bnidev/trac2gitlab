@@ -35,6 +35,14 @@
   `mappings/wiki-pages.json` for overrides.
 - Unknown ticket/changeset/wiki references are left unchanged.
 
+## Markup conversion
+
+The export converts TracWiki markup to GitLab Markdown. What it cannot convert
+exactly stays in the text and is logged as a warning during the export.
+
+- Explicit heading anchors (`== Install == #setup`) are dropped. GitLab makes
+  its own anchors from the heading text, so links to the old anchor break.
+
 ## Target project
 
 - GitLab issue IIDs are sequential and never reused. Exact

@@ -7,7 +7,22 @@ import (
 	"time"
 )
 
+// TracToMarkdown converts Trac wiki text to GitLab Markdown. It drops the
+// warnings; exports use ConvertTracToMarkdown so they are reported.
 func TracToMarkdown(input string) string {
+	out, _ := ConvertTracToMarkdown(input)
+	return out
+}
+
+// ConvertTracToMarkdown converts Trac wiki text to GitLab Markdown. The
+// warnings name what could not be converted exactly; that text is kept as it
+// is, never dropped.
+func ConvertTracToMarkdown(input string) (string, []string) {
+	var warnings []string
+	warn := func(format string, args ...any) {
+		warnings = append(warnings, fmt.Sprintf(format, args...))
+	}
+
 	// Code is taken out first, so no rule below can change it.
 	// Multiline code blocks: {{{#!lang\n...\n}}}, closed or unclosed.
 	var code codeStore
@@ -30,13 +45,7 @@ func TracToMarkdown(input string) string {
 		return code.keep("`" + span + "`")
 	})
 
-	// Headings: = Heading 1, == Heading 2, etc.
-	reHeading := regexp.MustCompile(`(?m)^(={1,6})\s*(.+)$`)
-	input = reHeading.ReplaceAllStringFunc(input, func(m string) string {
-		parts := reHeading.FindStringSubmatch(m)
-		level := len(parts[1])
-		return strings.Repeat("#", level) + " " + parts[2]
-	})
+	input = convertHeadings(input, warn)
 
 	// Font styles
 	input = regexp.MustCompile(`'''''(.*?)'''''`).ReplaceAllString(input, `***$1***`) // bold+italic
@@ -91,7 +100,7 @@ func TracToMarkdown(input string) string {
 	// Tables: ||cell||cell|| (after inline conversions so cells are markdown)
 	input = convertTables(input)
 
-	return code.restoreFrom(input, 0)
+	return code.restoreFrom(input, 0), warnings
 }
 
 var (
@@ -105,7 +114,28 @@ var (
 	reTracLink    = regexp.MustCompile(`\[\[([^\]()|]+)(?:\|([^\]]+))?\]\]`)
 	reTableRow    = regexp.MustCompile(`^\s*\|\|.*\|\|\s*$`)
 	reTracEscape  = regexp.MustCompile(`(^|\s)!(\w)`)
+	// = Heading =, with optional closing equals signs and an explicit anchor.
+	reHeading       = regexp.MustCompile(`(?m)^(={1,6})[ \t]*(.+?)[ \t]*(\r?)$`)
+	reHeadingAnchor = regexp.MustCompile(`[ \t]+(#\S+)$`)
 )
+
+// convertHeadings rewrites = Heading = as # Heading. The closing equals signs
+// are optional in Trac. GitLab makes its own anchors, so an explicit Trac anchor
+// (== Heading == #anchor) is dropped with a warning.
+func convertHeadings(input string, warn func(string, ...any)) string {
+	return reHeading.ReplaceAllStringFunc(input, func(m string) string {
+		parts := reHeading.FindStringSubmatch(m)
+		text := parts[2]
+		if anchor := reHeadingAnchor.FindStringSubmatch(text); anchor != nil {
+			warn("heading anchor %q dropped: GitLab makes its own anchors", anchor[1])
+			text = strings.TrimSuffix(text, anchor[0])
+		}
+		if title := strings.TrimSpace(strings.TrimRight(text, "= \t")); title != "" {
+			text = title
+		}
+		return strings.Repeat("#", len(parts[1])) + " " + text + parts[3]
+	})
+}
 
 // convertCodeBlocks turns Trac {{{ ... }}} blocks into fenced code. Trac emits
 // code to the end of the page when the block is never closed, so the unclosed

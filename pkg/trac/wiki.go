@@ -35,7 +35,7 @@ func (c *Client) GetWikiPage(pageName string, version int) (*string, error) {
 		return nil, err
 	}
 
-	content = utils.TracToMarkdown(content)
+	content = toMarkdown(content, "page", pageName)
 
 	return &content, nil
 }
@@ -68,7 +68,7 @@ func (c *Client) GetWikiPageVersion(pageName string, version int64) (*string, er
 		return nil, err
 	}
 
-	content = utils.TracToMarkdown(content)
+	content = toMarkdown(content, "page", pageName, "version", version)
 
 	return &content, nil
 }
