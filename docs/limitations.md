@@ -40,6 +40,8 @@
 The export converts TracWiki markup to GitLab Markdown. What it cannot convert
 exactly stays in the text and is logged as a warning during the export.
 
+::: v-pre
+
 - Explicit heading anchors (`== Install == #setup`) are dropped. GitLab makes
   its own anchors from the heading text, so links to the old anchor break.
 - Lettered and roman lists (`a.`, `i.`) become numbered lists. Markdown has no
@@ -56,6 +58,8 @@ exactly stays in the text and is logged as a warning during the export.
   file that was not uploaded, is kept and logged as a warning during the
   migration. An image shown in the text is not listed again in the
   attachments section.
+
+:::
 
 ## Target project
 
