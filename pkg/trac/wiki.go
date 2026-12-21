@@ -35,7 +35,7 @@ func (c *Client) GetWikiPage(pageName string, version int) (*string, error) {
 		return nil, err
 	}
 
-	content = toMarkdown(content, "page", pageName)
+	content = c.toMarkdown(content, ConversionWarning{Page: pageName, Field: FieldPage}, true)
 
 	return &content, nil
 }
@@ -60,15 +60,17 @@ func (c *Client) GetWikiPageInfoVersion(pageName string, version int64) (*WikiPa
 	return c.decodeWikiPage(raw)
 }
 
-// GetWikiPageVersion retrieves a specific version of a wiki page
-func (c *Client) GetWikiPageVersion(pageName string, version int64) (*string, error) {
+// GetWikiPageVersion retrieves a specific version of a wiki page. Only the
+// latest version is imported, so only its conversion warnings are reported;
+// set latest for it.
+func (c *Client) GetWikiPageVersion(pageName string, version int64, latest bool) (*string, error) {
 	var content string
 	err := c.rpc.Call("wiki.getPage", []any{pageName, version}, &content)
 	if err != nil {
 		return nil, err
 	}
 
-	content = toMarkdown(content, "page", pageName, "version", version)
+	content = c.toMarkdown(content, ConversionWarning{Page: pageName, Version: version, Field: FieldPage}, latest)
 
 	return &content, nil
 }

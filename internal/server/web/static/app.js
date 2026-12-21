@@ -895,12 +895,27 @@ async function loadExportCounts() {
     const sum = await apiJSON("/api/export/summary");
     app.exportSum = sum;
     renderPlan();
+    renderConversion(sum.exists ? sum.conversion : null);
     if (!sum.exists) { el.hidden = true; return; }
     el.textContent = "Exported: " + sum.tickets + " tickets, " + sum.comments + " comments, " +
       sum.attachments + " attachments, " + sum.wikiPages + " wiki pages" +
       (sum.wikiExcluded ? " (" + sum.wikiExcluded + " more excluded)" : "") + ".";
     el.hidden = false;
-  } catch { el.hidden = true; }
+  } catch { el.hidden = true; renderConversion(null); }
+}
+
+// renderConversion shows the export's conversion warnings: the count, and the
+// list by ticket and wiki page. null hides both (no export, or one made before
+// the warnings were kept).
+function renderConversion(conv) {
+  const none = $("conversionNone"), box = $("conversionBox");
+  none.hidden = !conv || conv.warnings > 0;
+  none.textContent = conv ? conv.text + ": all Trac markup was converted." : "";
+  box.hidden = !conv || conv.warnings === 0;
+  $("conversionSummary").textContent = conv ? conv.text : "";
+  $("conversionList").innerHTML = !conv ? "" : conv.groups.flatMap(g => g.items.map((it, i) =>
+    "<tr><td>" + (i ? "" : esc(g.object)) + "</td><td>" + esc(it.where) +
+    "</td><td>" + esc(it.message) + "</td></tr>")).join("");
 }
 
 async function pollJob() {

@@ -15,7 +15,8 @@ import (
 var transport http.RoundTripper = httpx.Shared
 
 type Client struct {
-	rpc *xmlrpc.Client
+	rpc       *xmlrpc.Client
+	onWarning func(ConversionWarning)
 }
 
 type basicAuthTransport struct {

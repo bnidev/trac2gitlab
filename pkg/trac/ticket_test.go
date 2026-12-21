@@ -13,7 +13,7 @@ func TestParseTicketHistoryKeepsStatusChanges(t *testing.T) {
 		[]any{closedAt, "bob", "resolution", "", "fixed", int64(1)},
 		[]any{time.Date(2020, 4, 1, 0, 0, 0, 0, time.UTC), "carol", "description", "old", "new", int64(1)},
 	}
-	history, err := parseTicketHistory(1, resp)
+	history, err := (&Client{}).parseTicketHistory(1, resp)
 	if err != nil {
 		t.Fatal(err)
 	}

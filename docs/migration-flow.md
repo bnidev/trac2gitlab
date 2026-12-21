@@ -18,6 +18,7 @@ projects/<name>/
 ├── data/                    # export output
 │   ├── tickets/
 │   ├── wiki/
+│   ├── conversion-warnings.json  # markup not converted exactly
 │   ├── trac-notes.json
 │   ├── trac-attachments.json
 │   └── trac-wiki-attachments.json
@@ -105,4 +106,5 @@ trac2gitlab validate --project-dir projects/my-project
 ```
 
 The report covers issues, notes, attachments, wiki, labels, timestamps, and
-authors. Missing objects are errors; author/timestamp drift is a warning.
+authors. Missing objects are errors; author/timestamp drift is a warning. It
+also lists the export's conversion warnings, grouped by ticket and wiki page.

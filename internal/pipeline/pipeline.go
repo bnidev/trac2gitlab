@@ -101,6 +101,9 @@ func Export(cfg *config.Config, progress *Progress) error {
 		return fmt.Errorf("trac plugin version validation: %w", err)
 	}
 
+	var warnings exporter.ConversionWarnings
+	client.SetConversionWarningHandler(warnings.Add)
+
 	start := time.Now().UTC()
 	if err := state.SaveExport(cfg.ProjectDir, state.Export{Status: state.StatusRunning, StartedAt: start}); err != nil {
 		return err
@@ -140,6 +143,15 @@ func Export(cfg *config.Config, progress *Progress) error {
 		}
 		progress.emit("exported %s", s.name)
 		progress.step(Step{Name: s.name, Status: state.StatusCompleted, Done: done, Total: total})
+	}
+	// A new export replaces the warnings of the last one, also when it is
+	// incomplete: what it converted is in data/ now.
+	if written, err := warnings.Write(cfg.ExportOptions.ExportDir); err != nil {
+		errs = append(errs, fmt.Errorf("write conversion warnings: %w", err))
+	} else {
+		text, path := exporter.Summarize(written).Text, filepath.Join(cfg.ExportOptions.ExportDir, exporter.ConversionWarningsFile)
+		slog.Info(text, "file", path)
+		progress.emit("wrote %s: %s", path, text)
 	}
 	exportErr := errors.Join(errs...)
 	now := time.Now().UTC()

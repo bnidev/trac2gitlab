@@ -41,6 +41,10 @@ attachments under the configured export directory (default `data/`). Exits
 non-zero and names what is missing when anything could not be exported; run it
 again to complete the export.
 
+Trac markup that could not be converted exactly is listed in
+`data/conversion-warnings.json` (an empty list when there is none). Each export
+replaces the file.
+
 ## `discover`
 
 ```bash
@@ -124,7 +128,9 @@ trac2gitlab validate --project-dir projects/my-project
 ```
 
 Compares the export with GitLab and writes `reports/validation.md`. Exits
-non-zero on `FAIL`.
+non-zero on `FAIL`. The report also lists the export's conversion warnings,
+grouped by ticket and wiki page; any of them make the verdict
+`PASS WITH WARNINGS`.
 
 ## `users validate`
 

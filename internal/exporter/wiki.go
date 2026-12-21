@@ -90,7 +90,7 @@ func exportWikiPage(client *trac.Client, wikiDir, pageName string, pageIndex, to
 
 	var errs []error
 	for version := int64(1); version <= wikiMeta.Version; version++ {
-		content, err := client.GetWikiPageVersion(pageName, version)
+		content, err := client.GetWikiPageVersion(pageName, version, version == wikiMeta.Version)
 		if err != nil {
 			errs = append(errs, fmt.Errorf("version %d: %w", version, err))
 			continue

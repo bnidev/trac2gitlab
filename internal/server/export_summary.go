@@ -7,6 +7,7 @@ import (
 
 	"github.com/bnidev/trac2gitlab/internal/config"
 	"github.com/bnidev/trac2gitlab/internal/discover"
+	"github.com/bnidev/trac2gitlab/internal/exporter"
 )
 
 // handleExportSummary counts what the export wrote to data/, so the Export
@@ -27,7 +28,19 @@ func (s *Server) handleExportSummary(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, err.Error(), http.StatusInternalServerError)
 		return
 	}
+	// No file means an export made before conversion warnings were kept.
+	var conversion *exporter.ConversionSummary
+	warnings, found, err := exporter.LoadConversionWarnings(cfg.ExportOptions.ExportDir)
+	if err != nil {
+		http.Error(w, err.Error(), http.StatusInternalServerError)
+		return
+	}
+	if found {
+		summary := exporter.Summarize(warnings)
+		conversion = &summary
+	}
 	writeJSON(w, map[string]any{
+		"conversion":   conversion,
 		"exists":       true,
 		"tickets":      res.Tickets,
 		"comments":     res.Comments,

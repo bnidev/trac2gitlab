@@ -30,6 +30,8 @@ Do not start if preflight is `BLOCKED` or `NOT READY`.
    fix the cause and rerun. Changing `export_options` (for example
    `wiki_exclude`) takes effect only on re-export; the wiki phase logs
    `excluded=N`.
+   Markup it could not convert exactly is listed in
+   `data/conversion-warnings.json`; tell the user how many there are.
 
 2. **Dry run.**
    ```bash
