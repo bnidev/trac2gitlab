@@ -4,6 +4,8 @@ import (
 	"fmt"
 	"sync"
 	"time"
+
+	"github.com/bnidev/trac2gitlab/internal/pipeline"
 )
 
 // Job tracks one background run (export, dry-run) for a project directory.
@@ -16,6 +18,20 @@ type Job struct {
 	EndedAt   *time.Time `json:"endedAt,omitempty"`
 	Error     string     `json:"error,omitempty"`
 	Log       []string   `json:"log"`
+	// Steps holds the live progress of this run's export steps or import
+	// phases. It lives in memory only, so counting objects costs no disk I/O.
+	Steps []pipeline.Step `json:"steps,omitempty"`
+}
+
+// setStep records the latest state of one step, keeping first-seen order.
+func (j *Job) setStep(s pipeline.Step) {
+	for i := range j.Steps {
+		if j.Steps[i].Name == s.Name {
+			j.Steps[i] = s
+			return
+		}
+	}
+	j.Steps = append(j.Steps, s)
 }
 
 func (j *Job) append(line string) {
@@ -89,6 +105,23 @@ func (r *Jobs) Append(id, line string) {
 	}
 }
 
+// Step records the live state of one step of a job.
+func (r *Jobs) Step(id string, s pipeline.Step) {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	if j, ok := r.byID[id]; ok {
+		j.setStep(s)
+	}
+}
+
+// progress routes a pipeline run's log lines and step counters into job id.
+func (r *Jobs) progress(id string) *pipeline.Progress {
+	return &pipeline.Progress{
+		Line: func(line string) { r.Append(id, line) },
+		Step: func(s pipeline.Step) { r.Step(id, s) },
+	}
+}
+
 // Latest returns the most recently started job for a project, or nil.
 func (r *Jobs) Latest(project string) *Job {
 	r.mu.Lock()
@@ -107,5 +140,6 @@ func (r *Jobs) Latest(project string) *Job {
 	}
 	cp := *best
 	cp.Log = append([]string(nil), best.Log...)
+	cp.Steps = append([]pipeline.Step(nil), best.Steps...)
 	return &cp
 }

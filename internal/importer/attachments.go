@@ -79,8 +79,11 @@ func ImportAttachments(client *gitlab.Client, cfg *config.Config) (Result, error
 		result.Total += len(ticket.Attachments)
 	}
 
+	done := 0
 	for _, ticket := range parsed {
 		for _, attachment := range ticket.Attachments {
+			cfg.ReportProgress(done, result.Total)
+			done++
 			key := attachmentKey(ticket.ID, attachment.Filename)
 			if _, ok := index[key]; ok {
 				result.Completed++

@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"log/slog"
 	"path/filepath"
+	"sync"
 	"time"
 
 	"github.com/bnidev/trac2gitlab/internal/config"
@@ -17,12 +18,67 @@ import (
 	"github.com/bnidev/trac2gitlab/pkg/trac"
 )
 
-// Progress receives one human-readable line per step. It may be nil.
-type Progress func(line string)
+// Progress receives what a run is doing. It may be nil, and so may each of
+// its fields.
+type Progress struct {
+	// Line receives one human-readable line when a step starts and ends.
+	Line func(line string)
+	// Step receives the live state of an export step or import phase: all
+	// enabled steps as pending when the run starts, then the running step's
+	// counter, then its result. It may be called from several goroutines.
+	Step func(Step)
+}
 
-func (p Progress) emit(format string, args ...any) {
-	if p != nil {
-		p(fmt.Sprintf(format, args...))
+// Step is the live state of one export step or import phase. Done counts the
+// objects handled so far; once the step has ended it is the completed count.
+type Step struct {
+	Name    string `json:"name"`
+	Status  string `json:"status"` // pending | running | completed | failed
+	Done    int    `json:"done"`
+	Total   int    `json:"total"`
+	Failed  int    `json:"failed,omitempty"`
+	Skipped int    `json:"skipped,omitempty"`
+}
+
+func (p *Progress) emit(format string, args ...any) {
+	if p != nil && p.Line != nil {
+		p.Line(fmt.Sprintf(format, args...))
+	}
+}
+
+func (p *Progress) step(s Step) {
+	if p != nil && p.Step != nil {
+		p.Step(s)
+	}
+}
+
+// pending reports every enabled step as not started yet.
+func (p *Progress) pending(names []string) {
+	for _, name := range names {
+		p.step(Step{Name: name, Status: state.StatusPending})
+	}
+}
+
+// track reports name as running and routes cfg's per-object counter to
+// p.Step until stop is called. stop returns the last counter seen, for export
+// steps that return no result. The counter is not written to
+// state/migration.yaml, so it adds no disk I/O per object.
+func (p *Progress) track(cfg *config.Config, name string) (stop func() (done, total int)) {
+	p.step(Step{Name: name, Status: state.StatusRunning})
+	var mu sync.Mutex
+	var last Step
+	prev := cfg.Progress
+	cfg.Progress = func(done, total int) {
+		mu.Lock()
+		defer mu.Unlock()
+		last = Step{Name: name, Status: state.StatusRunning, Done: done, Total: total}
+		p.step(last)
+	}
+	return func() (int, int) {
+		cfg.Progress = prev
+		mu.Lock()
+		defer mu.Unlock()
+		return last.Done, last.Total
 	}
 }
 
@@ -33,7 +89,7 @@ var ErrPhaseFailures = errors.New("migration completed with errors; see state/mi
 // Export runs the read-only Trac export into the configured export dir.
 // A failed step or object does not stop the rest, but the export then returns
 // an error and is recorded as incomplete in state/export.yaml.
-func Export(cfg *config.Config, progress Progress) error {
+func Export(cfg *config.Config, progress *Progress) error {
 	client, err := trac.NewTracClient(cfg)
 	if err != nil {
 		return fmt.Errorf("create Trac client: %w", err)
@@ -60,18 +116,30 @@ func Export(cfg *config.Config, progress Progress) error {
 		{"wiki", cfg.ExportOptions.IncludeWiki, func() error { return exporter.ExportWiki(client, cfg) }},
 		{"users", cfg.ExportOptions.IncludeUsers, func() error { return exporter.ExportUsers(client, cfg) }},
 	}
+	var enabled []string
+	for _, s := range steps {
+		if s.enabled {
+			enabled = append(enabled, s.name)
+		}
+	}
+	progress.pending(enabled)
 	var errs []error
 	for _, s := range steps {
 		if !s.enabled {
 			continue
 		}
 		progress.emit("exporting %s", s.name)
-		if err := s.fn(); err != nil {
+		stop := progress.track(cfg, s.name)
+		err := s.fn()
+		done, total := stop()
+		if err != nil {
 			errs = append(errs, fmt.Errorf("export %s: %w", s.name, err))
 			progress.emit("export %s incomplete: %v", s.name, err)
+			progress.step(Step{Name: s.name, Status: state.StatusFailed, Done: done, Total: total})
 			continue
 		}
 		progress.emit("exported %s", s.name)
+		progress.step(Step{Name: s.name, Status: state.StatusCompleted, Done: done, Total: total})
 	}
 	exportErr := errors.Join(errs...)
 	now := time.Now().UTC()
@@ -119,7 +187,7 @@ func ResolveProjectID(cfg *config.Config) error {
 // state/migration.yaml. cfg.DryRun selects preview vs writing to GitLab.
 // It returns the final state; ErrPhaseFailures means the run finished with
 // failed phases or objects.
-func Migrate(cfg *config.Config, progress Progress) (*state.Migration, error) {
+func Migrate(cfg *config.Config, progress *Progress) (*state.Migration, error) {
 	if err := ResolveProjectID(cfg); err != nil {
 		return nil, fmt.Errorf("resolve GitLab project: %w", err)
 	}
@@ -172,6 +240,13 @@ func Migrate(cfg *config.Config, progress Progress) (*state.Migration, error) {
 		{"attachments", cfg.ImportOptions.ImportAttachments, func() (importer.Result, error) { return importer.ImportAttachments(client, cfg) }},
 		{"wiki", cfg.ImportOptions.ImportWiki, func() (importer.Result, error) { return importer.ImportWiki(client, cfg) }},
 	}
+	var enabled []string
+	for _, p := range phases {
+		if p.enabled {
+			enabled = append(enabled, p.name)
+		}
+	}
+	progress.pending(enabled)
 	failed := false
 	for _, p := range phases {
 		if !p.enabled {
@@ -182,12 +257,15 @@ func Migrate(cfg *config.Config, progress Progress) (*state.Migration, error) {
 		if err := run.Save(statePath); err != nil {
 			return run, err
 		}
+		stop := progress.track(cfg, p.name)
 		result, err := p.fn()
+		_, _ = stop()
 		if err != nil && result.Failed == 0 { // the phase stopped, so it did not complete
 			result.Failed = 1
 			result.Errors = append(result.Errors, err.Error())
 		}
 		run.FinishPhase(p.name, result.Total, result.Completed, result.Failed, result.Skipped, result.Errors)
+		progress.step(Step{Name: p.name, Status: run.Phases[p.name].Status, Done: result.Completed, Total: result.Total, Failed: result.Failed, Skipped: result.Skipped})
 		switch {
 		case err != nil:
 			failed = true

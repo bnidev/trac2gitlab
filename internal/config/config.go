@@ -24,6 +24,17 @@ type Config struct {
 
 	ProjectDir string `yaml:"-"`
 	DryRun     bool   `yaml:"-"`
+	// Progress, when set, receives how many objects of the running export
+	// step or import phase are done out of how many. It is runtime only and
+	// may be called from several goroutines at once.
+	Progress func(done, total int) `yaml:"-" json:"-"`
+}
+
+// ReportProgress passes done/total to c.Progress when it is set.
+func (c *Config) ReportProgress(done, total int) {
+	if c.Progress != nil {
+		c.Progress(done, total)
+	}
 }
 
 // LabelOptions controls Trac field to GitLab label mapping.

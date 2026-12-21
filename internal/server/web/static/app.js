@@ -140,10 +140,11 @@ function pill(text, kind) {
   return '<span class="pill ' + (kind || "") + '">' + (ic ? icon(ic) : "") + esc(text) + "</span>";
 }
 
-function setBanner(el, kind, title, detail) {
+// extraHTML is trusted markup appended under the detail (a progress bar).
+function setBanner(el, kind, title, detail, extraHTML = "") {
   el.className = "banner " + (kind || "");
   el.innerHTML = icon(KIND_ICON[kind || ""], "lg") + "<div><strong>" + esc(title) + "</strong>" +
-    (detail ? "<span>" + esc(detail) + "</span>" : "") + "</div>";
+    (detail ? "<span>" + esc(detail) + "</span>" : "") + extraHTML + "</div>";
 }
 
 function setNote(el, kind, text) {
@@ -792,16 +793,32 @@ function phaseTable(phases, title, footer) {
     }).join("") + '</tbody></table><div class="muted small" style="padding:10px 20px;border-top:1px solid var(--line)">' + footer + "</div>";
 }
 
+// A dry-run or execute that is running now, or null.
+function liveRun() {
+  const j = app.job;
+  return j && j.status === "running" && (j.kind === "dry-run" || j.kind === "execute") ? j : null;
+}
+
+// The running job's phases in the shape of state/migration.yaml phases.
+function jobPhases(job) {
+  return Object.fromEntries(job.steps.map(s => [s.name, {Status: s.status, Total: s.total, Completed: s.done, Failed: s.failed, Skipped: s.skipped}]));
+}
+
 function renderPlan() {
   const phases = app.status?.Phases || {};
   const names = sortedPhases(phases);
   const mode = app.status?.DryRun ? "dry-run" : "execute";
-  const html = names.length ? phaseTable(phases, mode === "dry-run" ? "Last dry-run: the plan, nothing written" : "Last execute: written to GitLab", "From the last " + mode + " in state/migration.yaml")
+  // While a run is going, the table shows that run only, never an earlier one's numbers.
+  const live = liveRun();
+  const html = live && !live.steps?.length ? '<div class="empty">' + esc(titleCase(live.kind)) + " running: checking the GitLab target. The phases appear here when they start.</div>"
+    : live ? phaseTable(jobPhases(live), live.kind === "execute" ? "Execute running: written to GitLab so far" : "Dry-run running: the plan so far",
+      "Live counts from the running job. state/migration.yaml is updated when each phase ends.")
+    : names.length ? phaseTable(phases, mode === "dry-run" ? "Last dry-run: the plan, nothing written" : "Last execute: written to GitLab", "From the last " + mode + " in state/migration.yaml")
     : '<div class="empty">No plan yet. <button class="btn link" type="button" data-goto-dry>Go to dry-run' + icon("arrow-right") + "</button></div>";
   // A newer dry-run sits on top of the last real run: show that run's result too.
   const last = app.status?.DryRun ? app.status.LastExecute : null;
   const lastEl = $("lastExecute");
-  lastEl.hidden = !Object.keys(last?.Phases || {}).length;
+  lastEl.hidden = !Object.keys(last?.Phases || {}).length || live?.kind === "execute";
   lastEl.innerHTML = lastEl.hidden ? "" : phaseTable(last.Phases, "Last execute: written to GitLab", "From the last execute" + (last.FinishedAt ? ", finished " + esc(ago(last.FinishedAt)) : "") + " in state/migration.yaml");
   document.querySelectorAll("[data-plan]").forEach(el => { el.innerHTML = html; });
   document.querySelectorAll("[data-goto-dry]").forEach(b => b.addEventListener("click", () => showStep("dryrun")));
@@ -825,6 +842,28 @@ function ago(t) {
   return m < 1 ? "just now" : m < 60 ? m + " min ago" : m < 1440 ? Math.round(m / 60) + " h ago" : new Date(t).toLocaleDateString();
 }
 
+// The step a job is on, else the last one it reached.
+function jobStep(job) {
+  const steps = job?.steps || [];
+  return steps.find(s => s.status === "running") || [...steps].reverse().find(s => s.status !== "pending") || null;
+}
+
+// "Issues: 340 of 2,000 · phase 2 of 5" while a job runs, else "".
+function progressText(job) {
+  const s = job?.status === "running" ? jobStep(job) : null;
+  if (!s) return "";
+  const count = s.total ? s.done.toLocaleString() + " of " + s.total.toLocaleString() : s.status === "running" ? "counting…" : "done";
+  return titleCase(s.name) + ": " + count + " · " + (job.kind === "export" ? "step " : "phase ") + (job.steps.indexOf(s) + 1) + " of " + job.steps.length;
+}
+
+// A thin bar for the current step's done/total, or "" when there is nothing to draw.
+function progressBar(job) {
+  const s = job?.status === "running" ? jobStep(job) : null;
+  if (!s || !s.total) return "";
+  const pct = Math.min(100, Math.round(s.done / s.total * 100));
+  return '<div class="progress" role="progressbar" aria-valuemin="0" aria-valuemax="' + s.total + '" aria-valuenow="' + s.done + '"><i style="width:' + pct + '%"></i></div>';
+}
+
 function renderJob() {
   const job = app.job;
   const logs = document.querySelectorAll("[data-log]");
@@ -837,11 +876,17 @@ function renderJob() {
   $("sJob").textContent = titleCase(job.kind) + " " + job.status + (job.startedAt ? " · " + ago(job.startedAt) : "");
   logs.forEach(l => { l.textContent = (job.log || []).join("\n") || "…"; l.scrollTop = l.scrollHeight; });
   const title = titleCase(job.kind) + " " + job.status;
-  const detail = job.error || (job.status === "running" ? "Job " + job.id + " is running. This page updates every 2 seconds." : "Job " + job.id);
-  if (job.kind === "export") setBanner($("exportVerdict"), kind, title, detail);
-  if (job.kind === "dry-run") setBanner($("jobStatus"), kind, title, detail);
+  const progress = progressText(job);
+  const detail = job.error || (job.status === "running" ? (progress ? progress + ". " : "Job " + job.id + " is running. ") + "This page updates every 2 seconds." : "Job " + job.id);
+  const bar = progressBar(job);
+  if (job.kind === "export") setBanner($("exportVerdict"), kind, title, detail, bar);
+  if (job.kind === "dry-run") setBanner($("jobStatus"), kind, title, detail, bar);
   if (job.kind === "validate") setNote($("valVerdict"), kind, title + ". " + detail);
-  if (job.kind === "execute") setNote($("executeVerdict"), kind, title + ". " + detail);
+  if (job.kind === "execute") {
+    setNote($("executeVerdict"), kind, title + ". " + detail);
+    if (job.status === "running") setBanner($("executeBanner"), "run", title, detail, bar);
+  }
+  if (job.kind === "dry-run" || job.kind === "execute") renderPlan();
 }
 
 async function loadExportCounts() {
@@ -868,7 +913,8 @@ async function pollJob() {
       await loadExportCounts();
     }
     renderSteps();
-    updateExecuteButton();
+    if (app.step === "execute") renderGate();
+    else updateExecuteButton();
     return true;
   }
   return false;
@@ -921,7 +967,8 @@ function renderGate() {
     const c = ok === "warn" ? "warn" : ok ? "ok" : "no";
     return '<li class="' + c + '">' + icon(c === "warn" ? "triangle-alert" : ok ? "circle-check" : "circle-x") + esc(t) + "</li>";
   }).join("");
-  if (!st.preflightOk) setBanner($("executeBanner"), "fail", "Locked: preflight is " + (app.preflight?.exists ? app.preflight.verdict : "not run"), "Execute unlocks at READY or READY WITH WARNINGS.");
+  if (app.job?.kind === "execute" && app.job.status === "running") renderJob();
+  else if (!st.preflightOk) setBanner($("executeBanner"), "fail", "Locked: preflight is " + (app.preflight?.exists ? app.preflight.verdict : "not run"), "Execute unlocks at READY or READY WITH WARNINGS.");
   else if (st.executeProblem) setBanner($("executeBanner"), "fail", st.executeProblem, st.executeProblem === "Interrupted" ? "Execute again to resume. Finished objects are not created twice." : "See the errors below. Fix the cause and execute again to retry what failed, or continue to Patch & validate.");
   else if (st.execute) setBanner($("executeBanner"), "ok", "Executed", "Continue to Patch & validate.");
   else setBanner($("executeBanner"), "warn", "Ready to execute", "Review the plan, then type the project path to confirm. This writes to GitLab.");

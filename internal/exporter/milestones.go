@@ -29,7 +29,8 @@ func ExportMilestones(client *trac.Client, config *config.Config) error {
 	slog.Debug("Milestones found", "count", len(milestoneNames))
 
 	var failed failures
-	for _, name := range milestoneNames {
+	for i, name := range milestoneNames {
+		config.ReportProgress(i, len(milestoneNames))
 		milestone, err := client.GetMilestoneByName(name)
 		if err != nil {
 			failed.add("milestone %q: %v", name, err)
@@ -54,6 +55,7 @@ func ExportMilestones(client *trac.Client, config *config.Config) error {
 		}
 	}
 
+	config.ReportProgress(len(milestoneNames), len(milestoneNames))
 	slog.Info("Milestone export finished", "count", len(milestoneNames))
 	return failed.err()
 }

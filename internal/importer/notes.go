@@ -118,6 +118,7 @@ func ImportNotes(client *gitlab.Client, cfg *config.Config) (Result, error) {
 		}
 	}
 
+	done := 0
 	for _, ticket := range parsed {
 		stored := storedNotes{client: client, projectID: project.ID, issueIID: ticket.ID, loaded: !hasNotes[ticket.ID]}
 		for i, comment := range ticket.Comments {
@@ -128,6 +129,8 @@ func ImportNotes(client *gitlab.Client, cfg *config.Config) (Result, error) {
 			if !ok {
 				continue
 			}
+			cfg.ReportProgress(done, result.Total)
+			done++
 
 			key := noteKey(ticket.ID, comment.Time, comment.Author, body)
 			if existing[key] {

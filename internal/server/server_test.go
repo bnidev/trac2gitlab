@@ -6,11 +6,13 @@ import (
 	"net/http/httptest"
 	"os"
 	"path/filepath"
+	"reflect"
 	"strings"
 	"testing"
 	"time"
 
 	"github.com/bnidev/trac2gitlab/internal/config"
+	"github.com/bnidev/trac2gitlab/internal/pipeline"
 )
 
 func TestListProjectsEmpty(t *testing.T) {
@@ -610,5 +612,44 @@ func TestConnectionTestResultsFollowSettings(t *testing.T) {
 	}
 	if got := tracOk(); got != nil {
 		t.Fatalf("after hand-editing .env: tracOk %v, want untested", got)
+	}
+}
+
+// TestJobStepsKeepOrderAndLatest: a job keeps one entry per step, in the
+// order first seen, with the latest counter (#86).
+func TestJobStepsKeepOrderAndLatest(t *testing.T) {
+	tests := []struct {
+		name  string
+		steps []pipeline.Step
+		want  []pipeline.Step
+	}{
+		{"none", nil, nil},
+		{"pending then counter", []pipeline.Step{
+			{Name: "issues", Status: "pending"}, {Name: "wiki", Status: "pending"},
+			{Name: "issues", Status: "running", Done: 3, Total: 10},
+		}, []pipeline.Step{{Name: "issues", Status: "running", Done: 3, Total: 10}, {Name: "wiki", Status: "pending"}}},
+		{"finished", []pipeline.Step{
+			{Name: "issues", Status: "running", Done: 9, Total: 10},
+			{Name: "issues", Status: "completed", Done: 10, Total: 10},
+		}, []pipeline.Step{{Name: "issues", Status: "completed", Done: 10, Total: 10}}},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			r := NewJobs()
+			release := make(chan struct{})
+			job, err := r.Start("proj", "execute", func(j *Job) error { <-release; return nil })
+			if err != nil {
+				t.Fatal(err)
+			}
+			p := r.progress(job.ID)
+			for _, s := range tt.steps {
+				p.Step(s)
+			}
+			got := r.Latest("proj").Steps
+			close(release)
+			if !reflect.DeepEqual(got, tt.want) {
+				t.Fatalf("steps = %+v, want %+v", got, tt.want)
+			}
+		})
 	}
 }

@@ -43,6 +43,8 @@ func ExportWiki(client *trac.Client, config *config.Config) error {
 	var mu sync.Mutex
 	var failed failures
 	skipped := 0
+	done := 0
+	config.ReportProgress(0, len(pages))
 
 	for pageIndex, pageName := range pages {
 		wg.Add(1)
@@ -52,6 +54,10 @@ func ExportWiki(client *trac.Client, config *config.Config) error {
 			defer func() { <-sem }()
 
 			err := exportWikiPage(client, wikiDir, pName, idx, len(pages), config)
+			mu.Lock()
+			done++
+			config.ReportProgress(done, len(pages))
+			mu.Unlock()
 			if errors.Is(err, errWikiPageExcluded) {
 				mu.Lock()
 				skipped++

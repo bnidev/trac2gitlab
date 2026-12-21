@@ -88,7 +88,8 @@ func ImportIssues(client *gitlab.Client, config *config.Config) (Result, error) 
 		return result, err
 	}
 
-	for _, issueData := range issues {
+	for i, issueData := range issues {
+		config.ReportProgress(i, len(issues))
 		flat, err := ConvertToFlatIssue(issueData, milestones.id, labelOpts)
 		if err != nil {
 			result.fail(err)
