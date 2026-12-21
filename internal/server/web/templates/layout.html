@@ -133,6 +133,16 @@
         </div>
         <div class="banner" id="exportVerdict" role="status"><span data-icon="info" data-size="lg"></span><div><strong>Not exported yet</strong><span>Run the export after the Trac connection tests green.</span></div></div>
         <p class="muted" id="exportCounts" hidden></p>
+        <p class="muted" id="conversionNone" hidden></p>
+        <details class="job-log" id="conversionBox" hidden><summary><span data-icon="chevron-right"></span><span id="conversionSummary">Conversion warnings</span></summary>
+          <p class="muted small">This Trac markup was kept or changed during the export. Check it in GitLab after the migration. Listed in <code class="pdir"></code>data/conversion-warnings.json.</p>
+          <div class="table-wrap">
+            <table class="table">
+              <thead><tr><th>Ticket or page</th><th>Where</th><th>Warning</th></tr></thead>
+              <tbody id="conversionList"></tbody>
+            </table>
+          </div>
+        </details>
         <details class="job-log" open><summary><span data-icon="chevron-right"></span>Job log</summary><pre class="log" data-log>No job yet.</pre></details>
         <div class="panel" id="wikiPanel" hidden>
           <div class="section">

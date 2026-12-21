@@ -35,3 +35,49 @@ func TestExportSummaryBeforeAnyExport(t *testing.T) {
 		t.Fatalf("no export must answer exists=false, got %d %v", code, body)
 	}
 }
+
+func TestExportSummaryConversionWarnings(t *testing.T) {
+	tests := []struct {
+		name string
+		file string // data/conversion-warnings.json; "" writes none
+		text string
+	}{
+		{name: "export before warnings were kept"},
+		{name: "no warnings", file: `{"warnings": []}`, text: "No conversion warnings"},
+		{
+			name: "warnings",
+			file: `{"warnings": [{"ticket": 1, "field": "description", "message": "m"}, {"page": "Start", "version": 2, "field": "page", "message": "m"}]}`,
+			text: "2 conversion warnings in 1 ticket and 1 wiki page",
+		},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			srv, dir := newWikiProject(t, "")
+			if err := os.MkdirAll(filepath.Join(dir, "data", "tickets"), 0o755); err != nil {
+				t.Fatal(err)
+			}
+			if tt.file != "" {
+				if err := os.WriteFile(filepath.Join(dir, "data", "conversion-warnings.json"), []byte(tt.file), 0o644); err != nil {
+					t.Fatal(err)
+				}
+			}
+			code, body := serve(t, srv, "GET", "/api/export/summary?project=demo", "")
+			if code != http.StatusOK {
+				t.Fatalf("status %d", code)
+			}
+			conv, _ := body["conversion"].(map[string]any)
+			if tt.file == "" {
+				if body["conversion"] != nil {
+					t.Errorf("conversion = %v, want null", body["conversion"])
+				}
+				return
+			}
+			if conv == nil || conv["text"] != tt.text {
+				t.Errorf("conversion = %v, want text %q", conv, tt.text)
+			}
+			if groups, _ := conv["groups"].([]any); groups == nil {
+				t.Errorf("groups must be a list, got %v", conv["groups"])
+			}
+		})
+	}
+}
