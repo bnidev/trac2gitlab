@@ -119,15 +119,13 @@ func (c *Client) GetUserByID(userID int64) (*gitlab.User, error) {
 	return user, nil
 }
 
-// GetUserByUsername retrieves a user from GitLab by their username.
+// GetUserByUsername retrieves a user from GitLab by their username. It
+// returns an error wrapping ErrUserNotFound when GitLab has no such user, so a
+// caller can tell a missing user from a failed request.
 func (c *Client) GetUserByUsername(username string) (*gitlab.User, error) {
 	users, _, err := c.git.Users.ListUsers(&gitlab.ListUsersOptions{Username: &username})
 	if err != nil {
 		return nil, fmt.Errorf("failed to get user by username %s: %w", username, err)
-	}
-
-	if len(users) == 0 {
-		return nil, fmt.Errorf("user with username %s not found", username)
 	}
 
 	for _, user := range users {
@@ -136,7 +134,7 @@ func (c *Client) GetUserByUsername(username string) (*gitlab.User, error) {
 		}
 	}
 
-	return nil, nil
+	return nil, fmt.Errorf("username %s: %w", username, ErrUserNotFound)
 }
 
 // GetUserByEmail retrieves a user from GitLab by their email address.

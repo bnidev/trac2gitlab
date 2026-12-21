@@ -278,3 +278,30 @@ func TestPutUsersDemotesEmailConfidenceOnlyWhenEdited(t *testing.T) {
 		t.Errorf("an unchanged entry keeps its email provenance: %v", rows["b@x.test"])
 	}
 }
+
+func TestValidateUsersFailedLookupIsNotMissing(t *testing.T) {
+	gl := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "application/json")
+		switch r.URL.Path {
+		case "/api/v4/projects/g/p":
+			_, _ = w.Write([]byte(`{"id":5,"path_with_namespace":"g/p"}`))
+		case "/api/v4/projects/5/members/all":
+			_, _ = w.Write([]byte(`[]`))
+		default:
+			http.Error(w, `{"message":"403 Forbidden"}`, http.StatusForbidden)
+		}
+	}))
+	t.Cleanup(gl.Close)
+	users := "users:\n    a@x.test:\n        trac_email: a@x.test\n        gitlab: alice\n"
+	srv, dir := newUsersProject(t, "gitlab:\n  base_url: "+gl.URL+"\n  project: g/p\n", users)
+	if err := os.WriteFile(filepath.Join(dir, ".env"), []byte("GITLAB_TOKEN=glpat-test\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	_, body := serve(t, srv, "POST", "/api/users/validate?project=demo", "")
+	if body["gitlabChecked"] != false || body["gitlabNote"] == "" || body["ok"] == true {
+		t.Fatalf("a failed lookup must be unchecked with a reason, got %v", body)
+	}
+	if missing := body["missing"].([]any); len(missing) != 0 {
+		t.Errorf("a failed lookup must not report missing users, got %v", missing)
+	}
+}

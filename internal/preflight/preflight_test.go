@@ -1,8 +1,14 @@
 package preflight
 
 import (
+	"net/http"
+	"net/http/httptest"
 	"strings"
 	"testing"
+
+	"github.com/bnidev/trac2gitlab/internal/config"
+	"github.com/bnidev/trac2gitlab/internal/identity"
+	"github.com/bnidev/trac2gitlab/pkg/gitlab"
 )
 
 func TestRoleName(t *testing.T) {
@@ -47,5 +53,131 @@ func TestMarkdown(t *testing.T) {
 		if !strings.Contains(md, want) {
 			t.Errorf("markdown missing %q\n%s", want, md)
 		}
+	}
+}
+
+func TestCheckGitLabUsers(t *testing.T) {
+	const mapping = `users:
+    a@x.test:
+        trac_email: a@x.test
+        gitlab: alice
+    b@x.test:
+        trac_email: b@x.test
+        gitlab: bob
+    c@x.test:
+        trac_email: c@x.test
+        gitlab: ghost
+    d@x.test:
+        trac_email: d@x.test
+        gitlab: phantom
+    e@x.test:
+        trac_email: e@x.test
+        action: unresolved
+`
+	cases := []struct {
+		name string
+		// users answers the instance-wide username search for a non-member.
+		users      func(w http.ResponseWriter, username string)
+		wantDetail []string
+		notDetail  []string
+		wantRow    string
+	}{
+		{
+			name: "missing users are named",
+			users: func(w http.ResponseWriter, username string) {
+				if username == "bob" {
+					_, _ = w.Write([]byte(`[{"id":12,"username":"bob"}]`))
+					return
+				}
+				_, _ = w.Write([]byte(`[]`))
+			},
+			wantDetail: []string{"not found in GitLab (2)", "ghost (c@x.test)", "phantom (d@x.test)"},
+			notDetail:  []string{"alice", "bob", "e@x.test"},
+			wantRow:    "| GitLab users | 2 not found |",
+		},
+		{
+			name: "a failed lookup is not reported as missing users",
+			users: func(w http.ResponseWriter, _ string) {
+				http.Error(w, `{"message":"403 Forbidden"}`, http.StatusForbidden)
+			},
+			wantDetail: []string{"could not look up the mapped usernames", "403"},
+			notDetail:  []string{"not found in GitLab", "ghost"},
+			wantRow:    "| GitLab users | lookup failed |",
+		},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				w.Header().Set("Content-Type", "application/json")
+				switch r.URL.Path {
+				case "/api/v4/projects/5/members/all":
+					_, _ = w.Write([]byte(`[{"id":11,"username":"alice"}]`))
+				case "/api/v4/users":
+					tc.users(w, r.URL.Query().Get("username"))
+				default:
+					http.NotFound(w, r)
+				}
+			}))
+			t.Cleanup(srv.Close)
+			cfg := &config.Config{}
+			cfg.GitLab.BaseURL, cfg.GitLab.APIPath = srv.URL, "/api/v4"
+			client, err := gitlab.NewGitLabClient(cfg)
+			if err != nil {
+				t.Fatal(err)
+			}
+			users, err := identity.Parse([]byte(mapping))
+			if err != nil {
+				t.Fatal(err)
+			}
+
+			report := &Report{}
+			checkGitLabUsers(report, identity.NewResolver(client, 5), users)
+			report.evaluate()
+
+			if len(report.Notices) != 1 || report.Notices[0].Name != "GitLab users" {
+				t.Fatalf("want one GitLab users notice, got %+v", report.Notices)
+			}
+			detail := report.Notices[0].Detail
+			for _, want := range tc.wantDetail {
+				if !strings.Contains(detail, want) {
+					t.Errorf("detail %q lacks %q", detail, want)
+				}
+			}
+			for _, not := range tc.notDetail {
+				if strings.Contains(detail, not) {
+					t.Errorf("detail %q must not mention %q", detail, not)
+				}
+			}
+			if len(report.Errors) > 0 || report.Verdict != "READY WITH WARNINGS" {
+				t.Errorf("must warn, not block: verdict %s, errors %v", report.Verdict, report.Errors)
+			}
+			md := report.Markdown("proj")
+			if !strings.Contains(md, detail) || !strings.Contains(md, tc.wantRow) {
+				t.Errorf("reports/preflight.md must carry the warning and %q\n%s", tc.wantRow, md)
+			}
+		})
+	}
+}
+
+func TestCheckGitLabUsersAllFound(t *testing.T) {
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "application/json")
+		_, _ = w.Write([]byte(`[{"id":11,"username":"alice"}]`))
+	}))
+	t.Cleanup(srv.Close)
+	cfg := &config.Config{}
+	cfg.GitLab.BaseURL, cfg.GitLab.APIPath = srv.URL, "/api/v4"
+	client, err := gitlab.NewGitLabClient(cfg)
+	if err != nil {
+		t.Fatal(err)
+	}
+	users, err := identity.Parse([]byte("users:\n    a:\n        trac_username: a\n        gitlab: alice\n"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	report := &Report{}
+	checkGitLabUsers(report, identity.NewResolver(client, 5), users)
+	if len(report.Notices) != 0 || len(report.Warnings) != 0 || report.GitLabUsers != "✓" {
+		t.Fatalf("all users found must add nothing, got %+v", report)
 	}
 }

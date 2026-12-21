@@ -33,7 +33,7 @@ cannot preserve them, the migration must not start. There is no
    | Verdict | Meaning | Action |
    |---|---|---|
    | `READY` | all checks pass | proceed |
-   | `READY WITH WARNINGS` | non-empty target, incomplete export, unresolved users, plugin version, etc. | list every warning and get explicit acceptance |
+   | `READY WITH WARNINGS` | non-empty target, incomplete export, unresolved users, mapped GitLab usernames that do not exist, plugin version, etc. | list every warning and get explicit acceptance |
    | `NOT READY` | Trac unreachable/methods missing, GitLab unreachable, identity file missing, target content would be overwritten | stop; fix and rerun |
    | `BLOCKED` | current role cannot set historical timestamps | stop; no target writes |
 
@@ -53,6 +53,10 @@ cannot preserve them, the migration must not start. There is no
    ```
    - Unresolved users are allowed only if the user explicitly accepts the
      `Originally by ...` footer behavior.
+   - A `GitLab users` warning names mapped usernames GitLab does not know. Ask
+     the user for the correct username or to mark the entry unresolved; never
+     pick a similar name yourself. If it says the lookup failed, the mapping is
+     unverified, not wrong: fix the access and rerun.
    - Never invent a GitLab user.
    - Record the decision.
 

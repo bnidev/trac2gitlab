@@ -26,8 +26,10 @@ type Report struct {
 	// TargetConflict says what in the target a run would overwrite.
 	TargetConflict string
 	Unresolved     int
-	Errors         []string
-	Warnings       []string
+	// GitLabUsers says whether the mapped usernames were found in GitLab.
+	GitLabUsers string
+	Errors      []string
+	Warnings    []string
 	// Notices are the warnings about the export, also shown as rows in the wizard.
 	Notices []Notice
 }
@@ -61,7 +63,7 @@ func (r *Report) evaluate() {
 }
 
 func Run(cfg *config.Config) *Report {
-	report := &Report{}
+	report := &Report{GitLabUsers: "not checked"}
 
 	tracClient, err := trac.NewTracClient(cfg)
 	if err != nil {
@@ -77,6 +79,8 @@ func Run(cfg *config.Config) *Report {
 		}
 	}
 
+	// resolver looks up the mapped usernames once the target project is known.
+	var resolver *identity.Resolver
 	client, err := gitlab.NewGitLabClient(cfg)
 	if err != nil {
 		report.fail("create GitLab client: %v", err)
@@ -90,6 +94,7 @@ func Run(cfg *config.Config) *Report {
 			report.fail("GitLab project: %v", err)
 		} else {
 			report.GitLabOK = true
+			resolver = identity.NewResolver(client, project.ID)
 			checkGitLabRole(report, client, project.ID)
 			issues, err := client.ListProjectIssues(project.ID)
 			if err != nil {
@@ -114,6 +119,9 @@ func Run(cfg *config.Config) *Report {
 		report.Unresolved = len(users.Unresolved())
 		if report.Unresolved > 0 {
 			report.warn("%d unresolved identities; their content gets an explicit footer", report.Unresolved)
+		}
+		if resolver != nil {
+			checkGitLabUsers(report, resolver, users)
 		}
 		if result, err := discover.Run(cfg); err != nil {
 			report.notice("New authors", "could not compare the authors with the export: %v", err)
@@ -142,6 +150,27 @@ func Run(cfg *config.Config) *Report {
 
 	report.evaluate()
 	return report
+}
+
+// checkGitLabUsers warns about every mapped username GitLab does not know.
+// It never suggests another name: identities are not guessed.
+func checkGitLabUsers(report *Report, resolver *identity.Resolver, users *identity.Mapping) {
+	_, missing, err := resolver.Check(users.Users())
+	if err != nil {
+		report.GitLabUsers = "lookup failed"
+		report.notice("GitLab users", "could not look up the mapped usernames in GitLab, so they are not verified: %v", err)
+		return
+	}
+	if len(missing) == 0 {
+		report.GitLabUsers = "✓"
+		return
+	}
+	report.GitLabUsers = fmt.Sprintf("%d not found", len(missing))
+	names := make([]string, 0, len(missing))
+	for _, user := range missing {
+		names = append(names, fmt.Sprintf("%s (%s)", user.GitLab, user.Key))
+	}
+	report.notice("GitLab users", "mapped usernames not found in GitLab (%d): %s. Their authorship will not be restored; correct the username in mappings/users.yaml or mark the entry unresolved", len(names), strings.Join(names, ", "))
 }
 
 func firstTen(names []string) string {
@@ -214,6 +243,9 @@ func (r *Report) Markdown(project string) string {
 	fmt.Fprintf(&b, "| Historical timestamps | %s |\n", check(r.TimestampOK))
 	fmt.Fprintf(&b, "| Target issues | %d |\n", r.TargetIssues)
 	fmt.Fprintf(&b, "| Unresolved identities | %d |\n", r.Unresolved)
+	if r.GitLabUsers != "" {
+		fmt.Fprintf(&b, "| GitLab users | %s |\n", r.GitLabUsers)
+	}
 	b.WriteString("| Author patch | manual (`trac2gitlab patch`) |\n\n")
 
 	if len(r.Errors) > 0 {

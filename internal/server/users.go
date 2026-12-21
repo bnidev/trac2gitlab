@@ -107,7 +107,7 @@ func (s *Server) handleUsersValidate(w http.ResponseWriter, r *http.Request) {
 		keys = append(keys, u.Key)
 	}
 	rows := toRows(mapping)
-	lookup := checkUsersInGitLab(cfg, rows)
+	lookup := checkUsersInGitLab(cfg, mapping.Users(), rows)
 	// A lookup that was attempted but could not finish leaves the mapping
 	// unverified, so it must not read as ok. Skipping the lookup because
 	// GitLab is not configured keeps the old local-only meaning.
@@ -131,8 +131,9 @@ type gitlabLookup struct {
 }
 
 // checkUsersInGitLab resolves every filled-in username like
-// `users validate --check-gitlab` and records the outcome on each row.
-func checkUsersInGitLab(cfg config.Config, rows []UserRow) gitlabLookup {
+// `users validate --check-gitlab` and records the outcome on each row. A
+// lookup that fails is reported in the note, never as missing users.
+func checkUsersInGitLab(cfg config.Config, users []identity.User, rows []UserRow) gitlabLookup {
 	out := gitlabLookup{missing: []string{}}
 	if cfg.GitLab.Token == "" {
 		out.note = "No GitLab token is configured, so usernames were not looked up in GitLab."
@@ -157,18 +158,23 @@ func checkUsersInGitLab(cfg config.Config, rows []UserRow) gitlabLookup {
 		out.note = "Could not reach the GitLab target: " + err.Error()
 		return out
 	}
-	resolver := identity.NewResolver(client, int(project.ID))
+	found, missing, err := identity.NewResolver(client, int(project.ID)).Check(users)
+	if err != nil {
+		out.note = "Could not look up the usernames in GitLab: " + err.Error()
+		return out
+	}
+	unknown := map[string]bool{}
+	for _, user := range missing {
+		unknown[user.Key] = true
+		out.missing = append(out.missing, user.Key)
+	}
 	for i := range rows {
-		if !rows[i].Resolved {
-			continue
+		switch {
+		case unknown[rows[i].Key]:
+			rows[i].Check = &UserCheck{Status: "missing", Error: fmt.Sprintf("GitLab has no user %q", rows[i].GitLab)}
+		case rows[i].Resolved:
+			rows[i].Check = &UserCheck{Status: "found", ID: found[rows[i].Key]}
 		}
-		id, err := resolver.Resolve(rows[i].GitLab)
-		if err != nil {
-			rows[i].Check = &UserCheck{Status: "missing", Error: err.Error()}
-			out.missing = append(out.missing, rows[i].Key)
-			continue
-		}
-		rows[i].Check = &UserCheck{Status: "found", ID: id}
 	}
 	out.checked = true
 	return out
