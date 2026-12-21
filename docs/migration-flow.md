@@ -86,7 +86,10 @@ trac2gitlab patch --project-dir projects/my-project
 Paste the output into the GitLab host shell. The block writes
 `/tmp/patch_authors.rb` inside the container, runs `gitlab-rails runner`, and
 deletes it. Use `--container <name>` if the container is not `gitlab`, or
-`--omnibus` on a host install. When the dry-run looks right:
+`--omnibus` on a host install (Linux package). In the web wizard, the Patch &
+validate step offers the same choice, "Docker container" (the default) or
+"Installed on the host", and generates the same script as the CLI. When the
+dry-run looks right:
 
 ```bash
 trac2gitlab patch --project-dir projects/my-project --apply

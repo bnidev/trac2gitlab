@@ -183,6 +183,7 @@ const app = {
   job: null,
   tested: {trac: null, gitlab: null},
   patchApply: false,
+  patchHost: false,
   userFilter: "all",
   usersDraft: {},
   hasGitlabToken: false,
@@ -976,13 +977,25 @@ function setPatchMode(apply) {
   $("modeApply").disabled = !$("patchReviewed").checked;
 }
 
+// Docker runs the script through docker exec in the named container; a host
+// install (Linux package) runs gitlab-rails directly, so it has no container.
+// The script shown always belongs to the install shown, so a change removes it.
+function setPatchInstall(host) {
+  if (app.patchHost !== host) clearPatch();
+  app.patchHost = host;
+  $("installDocker").setAttribute("aria-pressed", String(!host));
+  $("installHost").setAttribute("aria-pressed", String(host));
+  $("patchContainerLabel").hidden = host;
+  $("patchContainer").hidden = host;
+}
+
 async function loadPatch() {
   if (!app.project) return;
-  const apply = app.patchApply, project = app.project, container = $("patchContainer").value.trim() || "gitlab";
-  const outdated = () => apply !== app.patchApply || project !== app.project || container !== ($("patchContainer").value.trim() || "gitlab");
+  const apply = app.patchApply, host = app.patchHost, project = app.project, container = $("patchContainer").value.trim() || "gitlab";
+  const outdated = () => apply !== app.patchApply || host !== app.patchHost || project !== app.project || container !== ($("patchContainer").value.trim() || "gitlab");
   await busy($("loadPatch"), "Generating…", async () => {
     try {
-      const res = await api("/api/patch?apply=" + (apply ? "true" : "false") + "&container=" + encodeURIComponent(container));
+      const res = await api("/api/patch?apply=" + (apply ? "true" : "false") + (host ? "&omnibus=true" : "") + "&container=" + encodeURIComponent(container));
       if (!res.ok) throw new Error(await errText(res));
       const body = await res.json();
       if (outdated()) return;
@@ -1292,6 +1305,8 @@ document.addEventListener("DOMContentLoaded", async () => {
   $("modeApply").addEventListener("click", () => setPatchMode(true));
   $("patchReviewed").addEventListener("change", e => { if (!e.target.checked) setPatchMode(false); else $("modeApply").disabled = false; });
   $("patchContainer").addEventListener("input", clearPatch);
+  $("installDocker").addEventListener("click", () => setPatchInstall(false));
+  $("installHost").addEventListener("click", () => setPatchInstall(true));
   $("loadPatch").addEventListener("click", loadPatch);
   $("copyPatch").addEventListener("click", async () => {
     if (!window.patchShell) return;

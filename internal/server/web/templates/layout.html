@@ -292,13 +292,18 @@
             <button class="btn" id="loadPatch" type="button"><span data-icon="refresh"></span>Generate script</button>
             <button class="btn" id="copyPatch" type="button" disabled><span data-icon="copy"></span>Copy</button>
             <span class="grow"></span>
-            <label class="check"><input type="checkbox" id="patchReviewed"> I ran the dry run and reviewed the output</label>
+            <label class="check"><input type="checkbox" id="patchReviewed" aria-describedby="patchHint"> I ran the dry run and reviewed the output</label>
           </div>
           <div class="actions">
-            <label class="check" for="patchContainer">Docker container</label>
-            <input id="patchContainer" type="text" value="gitlab" size="18" spellcheck="false" autocomplete="off" aria-describedby="patchHint">
-            <span class="grow"></span>
             <span class="hint" id="patchHint">Apply unlocks once you tick the box: it confirms you ran the dry run on the GitLab host and read its output.</span>
+          </div>
+          <div class="actions">
+            <div class="segmented" role="group" aria-label="GitLab install">
+              <button type="button" id="installDocker" aria-pressed="true">Docker container</button>
+              <button type="button" id="installHost" aria-pressed="false">Installed on the host</button>
+            </div>
+            <label class="check" for="patchContainer" id="patchContainerLabel">Container name</label>
+            <input id="patchContainer" type="text" value="gitlab" size="18" spellcheck="false" autocomplete="off">
           </div>
           <div class="note" id="patchVerdict" role="status" hidden></div>
         </div>
