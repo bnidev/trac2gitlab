@@ -187,15 +187,16 @@ func convertLists(input string, keep func(string) string) string {
 
 // convertTableOfContents rewrites [[TOC]] and [[PageOutline]] as [[_TOC_]].
 // GitLab's table of contents takes no options, so PageOutline options (levels,
-// title, inline) are dropped with a warning. [[TOC(PageA, PageB)]] lists other
-// pages, which GitLab cannot do, so it is kept with a warning.
+// title, inline) and TOC options (depth=2, heading=...) are dropped with a
+// warning. [[TOC(PageA, PageB)]] lists other pages, which GitLab cannot do, so
+// it is kept with a warning.
 func convertTableOfContents(input string, keep func(string) string, warn func(string, ...any)) string {
 	return reTOCMacro.ReplaceAllStringFunc(input, func(m string) string {
 		parts := reTOCMacro.FindStringSubmatch(m)
 		args := strings.TrimSpace(parts[2])
 		switch {
 		case args == "":
-		case parts[1] == "PageOutline":
+		case parts[1] == "PageOutline" || onlyTOCOptions(args):
 			warn("%s options dropped: GitLab's table of contents takes none", m)
 		default:
 			warn("%s kept: GitLab's table of contents cannot list other pages", m)
@@ -203,6 +204,28 @@ func convertTableOfContents(input string, keep func(string) string, warn func(st
 		}
 		return keep("[[_TOC_]]")
 	})
+}
+
+// tocFlags and tocValueOptions are the options of Trac's TocMacro. Any other
+// argument names a page.
+var (
+	tocFlags        = []string{"noheading", "inline", "notitle", "titleindex", "sectionindex", "reverse"}
+	tocValueOptions = []string{"heading=", "depth=", "from=", "to="}
+)
+
+// onlyTOCOptions reports whether every argument of a [[TOC(...)]] is a TocMacro
+// option rather than a page name.
+func onlyTOCOptions(args string) bool {
+	for _, arg := range strings.Split(args, ",") {
+		arg = strings.TrimSpace(arg)
+		if arg == "" || slices.Contains(tocFlags, arg) {
+			continue
+		}
+		if !slices.ContainsFunc(tocValueOptions, func(o string) bool { return strings.HasPrefix(arg, o) }) {
+			return false
+		}
+	}
+	return true
 }
 
 // wrapperGone marks a line of a removed block wrapper. NUL is not valid in
