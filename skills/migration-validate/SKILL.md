@@ -40,6 +40,11 @@ Read-only against both systems.
      objects referenced by mappings. `FAIL`.
    - **Warnings** — timestamp drift, author not patched, missing labels,
      unlinked attachments. Decide with the user whether each is acceptable.
+   - **Conversion warnings** — Trac markup the export kept or changed, from
+     `data/conversion-warnings.json`, grouped by ticket and wiki page. They make
+     the verdict `PASS WITH WARNINGS`. Each named place needs a manual look in
+     GitLab; list them as remaining manual work. A warning that the file is
+     missing means the export predates it: rerun the export.
    - `PASS` / `PASS WITH WARNINGS` / `FAIL` is the final status.
 
 4. **Remediate and rerun.**
@@ -54,7 +59,7 @@ Read-only against both systems.
    - counts per area
    - unresolved identities and any footer-only authors
    - warnings accepted by the user
-   - remaining manual work (attachments, wiki history, etc.)
+   - remaining manual work (conversion warnings, attachments, wiki history, etc.)
 
 ## 4. Outputs
 

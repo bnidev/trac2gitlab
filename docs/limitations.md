@@ -41,7 +41,12 @@
 ## Markup conversion
 
 The export converts TracWiki markup to GitLab Markdown. What it cannot convert
-exactly stays in the text and is logged as a warning during the export.
+exactly stays in the text and becomes a conversion warning. The export writes
+all of them to `data/conversion-warnings.json`, replacing the list of the last
+export, with the ticket or wiki page, the field (description, comment, or page)
+and the message. The wizard's Export step shows them, and `validate` lists them
+in `reports/validation.md`, grouped by ticket and wiki page. Check those places
+in GitLab after the migration.
 
 ::: v-pre
 

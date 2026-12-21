@@ -73,7 +73,9 @@ go into `migration.yaml`.
 ```
 
 This writes tickets, comments, wiki pages, and attachments under
-`projects/my-project/data/`.
+`projects/my-project/data/`. Trac markup that could not be converted exactly is
+listed in `data/conversion-warnings.json`; see
+[Limitations](limitations.md#markup-conversion).
 
 ## Propose identities
 
@@ -138,7 +140,8 @@ applying block:
 ./trac2gitlab validate --project-dir projects/my-project
 ```
 
-The report is written to `projects/my-project/reports/validation.md`. The
+The report is written to `projects/my-project/reports/validation.md`. It also
+lists the conversion warnings, the places in GitLab to check by hand. The
 command exits non-zero on `FAIL`.
 
 ## Next
