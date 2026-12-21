@@ -50,7 +50,6 @@ Trac data is read over **XML-RPC**. GitLab writes go through the **REST API**.
 - GitLab does not expose historical wiki page history.
 - GitLab's API cannot set the author of an issue or note. The `patch` step does
   it on the GitLab host with `gitlab-rails runner`.
-- `closed_at` follows the Trac `TimeChanged` value; see [Limitations](limitations.md).
 
 ## Agent-driven flow
 

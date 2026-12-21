@@ -167,7 +167,7 @@ func ImportIssues(client *gitlab.Client, config *config.Config) (Result, error) 
 				stateEvent := "close"
 				_, err = client.UpdateIssue(project.ID, flat.ID, &gitlab.UpdateIssueOptions{
 					StateEvent: &stateEvent,
-					UpdatedAt:  flat.UpdatedAt,
+					UpdatedAt:  flat.ClosedAt,
 				})
 				if err != nil {
 					result.fail(err)
@@ -239,6 +239,10 @@ func ImportIssues(client *gitlab.Client, config *config.Config) (Result, error) 
 		if needsUpdate {
 			slog.Debug("Updating existing issue", "ID", flat.ID, "Title", flat.Title)
 			updateOpts.UpdatedAt = flat.UpdatedAt
+			if updateOpts.StateEvent != nil && *updateOpts.StateEvent == "close" {
+				// UpdatedAt backdates closed_at, which is the date of the close.
+				updateOpts.UpdatedAt = flat.ClosedAt
+			}
 			if updateOpts.MilestoneID != nil {
 				if err := milestones.open(flat.MileStoneID); err != nil {
 					result.fail(err)
@@ -285,8 +289,25 @@ type IssueRaw struct {
 		Severity    string `json:"severity"`
 		Keywords    string `json:"keywords"`
 	} `json:"Attributes"`
-	Attachments []trac.Attachment     `json:"Attachments"`
-	Comments    []trac.ChangeLogEntry `json:"Comments"`
+	Attachments   []trac.Attachment     `json:"Attachments"`
+	Comments      []trac.ChangeLogEntry `json:"Comments"`
+	StatusChanges []trac.ChangeLogEntry `json:"StatusChanges"`
+}
+
+// ClosedAt is when the ticket was last set to closed. A ticket without such a
+// change, or an export from before status changes were kept, falls back to its
+// last change.
+func (r IssueRaw) ClosedAt() (time.Time, error) {
+	var closed time.Time
+	for _, change := range r.StatusChanges {
+		if change.NewValue != nil && *change.NewValue == "closed" && change.Time.After(closed) {
+			closed = change.Time
+		}
+	}
+	if !closed.IsZero() {
+		return closed, nil
+	}
+	return time.Parse(time.RFC3339, r.TimeChanged)
 }
 
 type IssueFlat struct {
@@ -295,6 +316,7 @@ type IssueFlat struct {
 	Description string
 	CreatedAt   *time.Time
 	UpdatedAt   *time.Time
+	ClosedAt    *time.Time
 	Reporter    string
 	Owner       string
 	Status      string
@@ -318,11 +340,17 @@ func ConvertToFlatIssue(data []byte, milestoneID func(title string) int64, label
 		return nil, fmt.Errorf("parse UpdatedAt: %w", err)
 	}
 
+	closedAt, err := raw.ClosedAt()
+	if err != nil {
+		return nil, fmt.Errorf("parse ClosedAt: %w", err)
+	}
+
 	flat := &IssueFlat{
 		ID:          int64(raw.ID),
 		Title:       raw.Attributes.Summary,
 		CreatedAt:   &createdAt,
 		UpdatedAt:   &updatedAt,
+		ClosedAt:    &closedAt,
 		Reporter:    raw.Attributes.Reporter,
 		Owner:       raw.Attributes.Owner,
 		Description: raw.Attributes.Description,

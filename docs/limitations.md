@@ -7,9 +7,12 @@
 - **Authors** cannot be set through the REST API. `trac2gitlab patch` sets
   `issues.author_id` / `notes.author_id` with `gitlab-rails runner` on the
   GitLab host.
-- **`closed_at`** is set by passing `updated_at` on close. It therefore follows
-  the Trac `TimeChanged` value. If a ticket was closed at a different time from
-  its last change, the close date will follow the last change.
+- **`closed_at`** is the time of the last change to `closed` in the Trac
+  ticket's history. A ticket without such a change, or an export made before
+  status changes were exported, falls back to the ticket's last change; export
+  again to get the real date. A rerun does not correct the close date of an
+  issue that is already closed in GitLab, and `validate` then warns about
+  `closed_at` drift.
 - **Wiki history** is not preserved. Only the latest Trac page version is
   imported; the original author/date/version are recorded in a footer.
 - **Attachment metadata** is not stored by GitLab. The importer writes the
