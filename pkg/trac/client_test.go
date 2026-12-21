@@ -88,3 +88,39 @@ func TestValidatePluginVersion(t *testing.T) {
 		})
 	}
 }
+
+// TestValidateExpectedMethodsExplainsNotFound checks that a 404 from the RPC
+// path names its usual causes, for every caller (export, preflight, wizard).
+func TestValidateExpectedMethodsExplainsNotFound(t *testing.T) {
+	srv := httptest.NewServer(http.NotFoundHandler())
+	defer srv.Close()
+	client, err := NewTracClient(&config.Config{Trac: config.TracConfig{BaseURL: srv.URL, RPCPath: "/xmlrpc"}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	err = client.ValidateExpectedMethods()
+	if err == nil {
+		t.Fatal("404 accepted")
+	}
+	for _, want := range []string{"404", "RPC path", "XML-RPC plugin", "trac-hacks"} {
+		if !strings.Contains(err.Error(), want) {
+			t.Errorf("error %q lacks %q", err, want)
+		}
+	}
+}
+
+// TestValidateExpectedMethodsHidesCredentials checks that the 404 message
+// names the address without a user:password written into the URL.
+func TestValidateExpectedMethodsHidesCredentials(t *testing.T) {
+	srv := httptest.NewServer(http.NotFoundHandler())
+	defer srv.Close()
+	withLogin := strings.Replace(srv.URL, "http://", "http://user:secret@", 1)
+	client, err := NewTracClient(&config.Config{Trac: config.TracConfig{BaseURL: withLogin, RPCPath: "/xmlrpc"}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	err = client.ValidateExpectedMethods()
+	if err == nil || strings.Contains(err.Error(), "secret") || !strings.Contains(err.Error(), srv.URL+"/xmlrpc") {
+		t.Fatalf("error = %v", err)
+	}
+}

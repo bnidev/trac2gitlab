@@ -4,7 +4,9 @@ import (
 	"fmt"
 	"log/slog"
 	"net/http"
+	neturl "net/url"
 	"slices"
+	"strings"
 
 	"github.com/bnidev/trac2gitlab/internal/config"
 	"github.com/bnidev/trac2gitlab/pkg/httpx"
@@ -16,6 +18,7 @@ var transport http.RoundTripper = httpx.Shared
 
 type Client struct {
 	rpc       *xmlrpc.Client
+	url       string // the XML-RPC endpoint, without credentials
 	onWarning func(ConversionWarning)
 }
 
@@ -29,6 +32,16 @@ func (t *basicAuthTransport) RoundTrip(req *http.Request) (*http.Response, error
 	clone := req.Clone(req.Context())
 	clone.SetBasicAuth(t.username, t.password)
 	return t.base.RoundTrip(clone)
+}
+
+// redactURL drops any user:password from a URL, so it can go into a message.
+func redactURL(raw string) string {
+	u, err := neturl.Parse(raw)
+	if err != nil || u.User == nil {
+		return raw
+	}
+	u.User = nil
+	return u.String()
 }
 
 // NewTracClient creates a new Trac XML-RPC client.
@@ -53,7 +66,7 @@ func NewTracClient(config *config.Config) (*Client, error) {
 	if err != nil {
 		return nil, err
 	}
-	return &Client{rpc: rpcClient}, nil
+	return &Client{rpc: rpcClient, url: redactURL(url)}, nil
 }
 
 // CheckPluginVersion checks the Trac XML-RPC plugin version.
@@ -78,6 +91,10 @@ func (c *Client) GetAvailableMethods() ([]string, error) {
 func (c *Client) ValidateExpectedMethods() error {
 	methods, err := c.GetAvailableMethods()
 	if err != nil {
+		if strings.Contains(err.Error(), "bad status code - 404") {
+			return fmt.Errorf("no XML-RPC endpoint at %s (HTTP 404). Check the RPC path, usually /xmlrpc or /login/xmlrpc, "+
+				"and that the XML-RPC plugin is installed and enabled. Trac 1.4 and newer need the plugin from trac-hacks.org, not PyPI", c.url)
+		}
 		return fmt.Errorf("failed to get available methods: %w", err)
 	}
 

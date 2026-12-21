@@ -4,7 +4,9 @@ This tutorial takes you from an empty project directory to a validated dry-run.
 
 ## Requirements
 
-- A Trac instance with the XML-RPC plugin enabled
+- A Trac instance with the XML-RPC plugin enabled. For Trac 1.4 and newer,
+  install the plugin from [trac-hacks](https://trac-hacks.org/wiki/XmlRpcPlugin);
+  the version on PyPI only works up to Trac 1.2.
 - A GitLab project and a personal access token with `api` scope
 - For historical authors: a GitLab admin or project Owner token, and shell
   access to the GitLab host for the final `patch` step
