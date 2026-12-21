@@ -44,7 +44,8 @@ func ImportMilestones(client *gitlab.Client, config *config.Config) (Result, err
 		return result, fmt.Errorf("failed to read milestones from directory: %w", err)
 	}
 
-	for _, milestoneData := range milestones {
+	for i, milestoneData := range milestones {
+		config.ReportProgress(i, len(milestones))
 		var input struct {
 			Name          string `json:"name"`
 			Description   string `json:"description"`

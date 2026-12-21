@@ -24,7 +24,7 @@ func (s *Server) handleExportRun(w http.ResponseWriter, r *http.Request) {
 	}
 	s.log(r, "export run", "projectDir", dir)
 	job, err := s.Jobs.Start(dir, "export", func(j *Job) error {
-		return pipeline.Export(&cfg, func(line string) { s.Jobs.Append(j.ID, line) })
+		return pipeline.Export(&cfg, s.Jobs.progress(j.ID))
 	})
 	if err != nil {
 		http.Error(w, err.Error(), http.StatusConflict)
@@ -45,7 +45,7 @@ func (s *Server) handleDryRun(w http.ResponseWriter, r *http.Request) {
 	cfg.DryRun = true
 	s.log(r, "dry-run", "projectDir", dir)
 	job, err := s.Jobs.Start(dir, "dry-run", func(j *Job) error {
-		_, err := pipeline.Migrate(&cfg, func(line string) { s.Jobs.Append(j.ID, line) })
+		_, err := pipeline.Migrate(&cfg, s.Jobs.progress(j.ID))
 		return err
 	})
 	if err != nil {
@@ -112,7 +112,7 @@ func (s *Server) handleExecute(w http.ResponseWriter, r *http.Request) {
 	cfg.DryRun = false
 	s.log(r, "execute", "projectDir", dir)
 	job, err := s.Jobs.Start(dir, "execute", func(j *Job) error {
-		_, err := pipeline.Migrate(&cfg, func(line string) { s.Jobs.Append(j.ID, line) })
+		_, err := pipeline.Migrate(&cfg, s.Jobs.progress(j.ID))
 		return err
 	})
 	if err != nil {

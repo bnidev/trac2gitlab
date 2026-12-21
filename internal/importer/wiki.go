@@ -71,7 +71,10 @@ func ImportWiki(client *gitlab.Client, cfg *config.Config) (Result, error) {
 	}
 
 	format := gitlab.WikiFormatMarkdown
+	done := 0
 	for name, page := range pages {
+		cfg.ReportProgress(done, len(pages))
+		done++
 		content, err := os.ReadFile(page.ContentPath)
 		if err != nil {
 			result.fail(err)

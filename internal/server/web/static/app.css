@@ -356,3 +356,7 @@ code,.mono,.input,.code,.log,.kv dd,.proj-name,.table .num,.counts .stat b{
 label[for=patchContainer]{white-space:nowrap}
 /* Back and Continue stay in view on short windows. */
 .step-nav{position:sticky;bottom:0;z-index:5;padding:12px 0;background:linear-gradient(to top,var(--bg) 70%,transparent)}
+
+/* ---- Job progress ---- */
+.progress{height:4px;max-width:360px;margin-top:10px;border-radius:2px;background:var(--line);overflow:hidden}
+.progress i{display:block;height:100%;background:var(--accent);transition:width .3s}

@@ -22,8 +22,8 @@ func ExportUsers(client *trac.Client, config *config.Config) error {
 
 	var users []string
 
-	for _, id := range ids {
-
+	for i, id := range ids {
+		config.ReportProgress(i, len(ids))
 		ticket, err := client.GetTicket(id)
 		if err != nil {
 			return fmt.Errorf("failed to fetch ticket: %w", err)
@@ -93,6 +93,7 @@ func ExportUsers(client *trac.Client, config *config.Config) error {
 	if err := os.MkdirAll(config.ExportOptions.ExportDir, 0755); err != nil {
 		return fmt.Errorf("failed to create tickets directory: %w", err)
 	}
+	config.ReportProgress(len(ids), len(ids))
 	usersFile := filepath.Join(config.ExportOptions.ExportDir, "users.txt")
 	file, err := os.Create(usersFile)
 	if err != nil {

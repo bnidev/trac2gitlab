@@ -37,6 +37,9 @@ func ExportTickets(client *trac.Client, config *config.Config) error {
 	const maxWorkers = 10
 	var failed failures
 	var wg sync.WaitGroup
+	var mu sync.Mutex
+	done := 0
+	config.ReportProgress(0, len(ids))
 	ticketChan := make(chan int, len(ids))
 
 	for range make([]struct{}, maxWorkers) {
@@ -47,6 +50,10 @@ func ExportTickets(client *trac.Client, config *config.Config) error {
 				if err := exportSingleTicket(client, ticketsDir, id, config.ExportOptions.IncludeAttachments); err != nil {
 					failed.add("ticket #%d: %v", id, err)
 				}
+				mu.Lock()
+				done++
+				config.ReportProgress(done, len(ids))
+				mu.Unlock()
 			}
 		}()
 	}
