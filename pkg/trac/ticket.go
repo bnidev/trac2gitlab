@@ -2,6 +2,7 @@ package trac
 
 import (
 	"fmt"
+	"strings"
 	"time"
 
 	"github.com/bnidev/trac2gitlab/internal/utils"
@@ -60,7 +61,7 @@ func (c *Client) GetTicket(id int) (*Ticket, error) {
 	}
 
 	if desc, ok := attributes["description"].(string); ok {
-		attributes["description"] = toMarkdown(desc, "ticket", id, "field", "description")
+		attributes["description"] = c.toMarkdown(desc, ConversionWarning{Ticket: int64(id), Field: FieldDescription}, true)
 	}
 
 	attachments, err := ListAttachments(c, ResourceTicket, id)
@@ -110,10 +111,10 @@ func (c *Client) GetTicketHistory(id int) (TicketHistory, error) {
 	if err != nil {
 		return TicketHistory{}, fmt.Errorf("ticket.changeLog call failed: %w", err)
 	}
-	return parseTicketHistory(id, resp)
+	return c.parseTicketHistory(id, resp)
 }
 
-func parseTicketHistory(id int, resp []any) (TicketHistory, error) {
+func (c *Client) parseTicketHistory(id int, resp []any) (TicketHistory, error) {
 	var history TicketHistory
 	for i, item := range resp {
 		fields, ok := item.([]any)
@@ -134,14 +135,20 @@ func parseTicketHistory(id int, resp []any) (TicketHistory, error) {
 			continue
 		}
 
+		// Only the text of a comment is imported (the current description
+		// comes from ticket.get), so only its warnings are reported.
+		where := ConversionWarning{Ticket: int64(id), Field: field}
+		if field == FieldComment && fields[3] != nil {
+			where.Comment = commentNumber(fmt.Sprintf("%v", fields[3]))
+		}
 		// Status values are names such as "closed", not wiki text.
-		value := func(v any) *string {
+		value := func(v any, report bool) *string {
 			if v == nil {
 				return nil
 			}
 			val := fmt.Sprintf("%v", v)
 			if field != "status" {
-				val = toMarkdown(val, "ticket", id, "change", i)
+				val = c.toMarkdown(val, where, report)
 			}
 			return &val
 		}
@@ -151,8 +158,8 @@ func parseTicketHistory(id int, resp []any) (TicketHistory, error) {
 			Time:      time,
 			Author:    fmt.Sprintf("%v", fields[1]),
 			Field:     field,
-			OldValue:  value(fields[3]),
-			NewValue:  value(fields[4]),
+			OldValue:  value(fields[3], false),
+			NewValue:  value(fields[4], field == FieldComment),
 			Permanent: fields[5].(int64),
 		})
 	}
@@ -194,4 +201,13 @@ func (c *Client) GetTicketFields() ([]TicketField, error) {
 	}
 
 	return fields, nil
+}
+
+// commentNumber returns the number of a Trac comment from the OldValue of its
+// changelog entry: "3", or "2.3" for comment 3 replying to comment 2.
+func commentNumber(oldValue string) string {
+	if i := strings.LastIndex(oldValue, "."); i >= 0 {
+		return oldValue[i+1:]
+	}
+	return oldValue
 }

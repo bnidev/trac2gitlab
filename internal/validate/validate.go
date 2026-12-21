@@ -11,6 +11,7 @@ import (
 	"time"
 
 	"github.com/bnidev/trac2gitlab/internal/config"
+	"github.com/bnidev/trac2gitlab/internal/exporter"
 	"github.com/bnidev/trac2gitlab/internal/identity"
 	"github.com/bnidev/trac2gitlab/internal/importer"
 	"github.com/bnidev/trac2gitlab/internal/labels"
@@ -35,13 +36,16 @@ type Report struct {
 	Wiki        Section
 	Errors      []string
 	Warnings    []string
+	// Conversion lists the Trac markup the export could not convert exactly,
+	// from data/conversion-warnings.json. Nil when the file is missing.
+	Conversion *exporter.ConversionSummary
 }
 
 func (r *Report) Verdict() string {
 	if len(r.Errors) > 0 {
 		return "FAIL"
 	}
-	if len(r.Warnings) > 0 {
+	if len(r.Warnings) > 0 || (r.Conversion != nil && r.Conversion.Warnings > 0) {
 		return "PASS WITH WARNINGS"
 	}
 	return "PASS"
@@ -81,8 +85,29 @@ func (r *Report) Markdown(name string) string {
 		}
 		b.WriteString("\n")
 	}
+	if r.Conversion != nil && r.Conversion.Warnings > 0 {
+		writeConversion(&b, r.Conversion)
+	}
 	fmt.Fprintf(&b, "STATUS: %s\n", r.Verdict())
 	return b.String()
+}
+
+// writeConversion lists the conversion warnings by ticket and wiki page. The
+// text named there was kept as it is in Trac; it needs a manual look.
+func writeConversion(b *strings.Builder, c *exporter.ConversionSummary) {
+	b.WriteString("## Conversion warnings\n\n")
+	fmt.Fprintf(b, "%s. The Trac markup named here was kept or changed; check it in GitLab.\n\n", c.Text)
+	for _, g := range c.Groups {
+		fmt.Fprintf(b, "### %s\n\n", g.Object)
+		for _, item := range g.Items {
+			where := item.Where
+			if item.VersionText != "" {
+				where += ", " + item.VersionText
+			}
+			fmt.Fprintf(b, "- ⚠ %s: %s\n", where, item.Message)
+		}
+		b.WriteString("\n")
+	}
 }
 
 func writeRow(b *strings.Builder, name string, section Section) {
@@ -133,6 +158,9 @@ func Run(client *gitlab.Client, cfg *config.Config) (*Report, error) {
 
 	tickets, err := loadTickets(cfg)
 	if err != nil {
+		return nil, err
+	}
+	if err := loadConversion(report, cfg); err != nil {
 		return nil, err
 	}
 
@@ -343,6 +371,22 @@ func checkWiki(report *Report, client *gitlab.Client, cfg *config.Config, projec
 			report.fail("wiki page %q not found", name)
 		}
 	}
+}
+
+// loadConversion adds the export's conversion warnings to the report. An
+// export made before they were kept has no file; rerunning it lists them.
+func loadConversion(report *Report, cfg *config.Config) error {
+	warnings, found, err := exporter.LoadConversionWarnings(cfg.ExportOptions.ExportDir)
+	if err != nil {
+		return err
+	}
+	if !found {
+		report.warn("%s is missing: rerun the export to list the Trac markup it could not convert", exporter.ConversionWarningsFile)
+		return nil
+	}
+	summary := exporter.Summarize(warnings)
+	report.Conversion = &summary
+	return nil
 }
 
 func loadTickets(cfg *config.Config) ([]importer.IssueRaw, error) {

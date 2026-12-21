@@ -35,7 +35,7 @@ func (c *Client) GetWikiPage(pageName string, version int) (*string, error) {
 		return nil, err
 	}
 
-	content = toMarkdown(content, "page", pageName)
+	content = c.toMarkdown(content, ConversionWarning{Page: pageName, Field: FieldPage}, true)
 
 	return &content, nil
 }
@@ -68,7 +68,7 @@ func (c *Client) GetWikiPageVersion(pageName string, version int64) (*string, er
 		return nil, err
 	}
 
-	content = toMarkdown(content, "page", pageName, "version", version)
+	content = c.toMarkdown(content, ConversionWarning{Page: pageName, Version: version, Field: FieldPage}, true)
 
 	return &content, nil
 }

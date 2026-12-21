@@ -5,6 +5,8 @@ import (
 	"testing"
 	"time"
 
+	"github.com/bnidev/trac2gitlab/internal/config"
+	"github.com/bnidev/trac2gitlab/internal/exporter"
 	"github.com/bnidev/trac2gitlab/internal/importer"
 	"github.com/bnidev/trac2gitlab/pkg/gitlab"
 	"github.com/bnidev/trac2gitlab/pkg/trac"
@@ -101,5 +103,82 @@ func TestCheckIssueTimestampsClosedAt(t *testing.T) {
 				t.Fatalf("warnings = %v", report.Warnings)
 			}
 		})
+	}
+}
+
+func TestMarkdownListsConversionWarnings(t *testing.T) {
+	summary := exporter.Summarize([]trac.ConversionWarning{
+		{Ticket: 3, Field: trac.FieldComment, Comment: "2", Message: "block kept"},
+		{Page: "Start", Version: 1, Field: trac.FieldPage, Message: "anchor dropped"},
+		{Page: "Start", Version: 2, Field: trac.FieldPage, Message: "anchor dropped"},
+	})
+	tests := []struct {
+		name    string
+		report  *Report
+		verdict string
+		want    []string
+		absent  []string
+	}{
+		{
+			name:    "warnings grouped by ticket and page",
+			report:  &Report{Conversion: &summary},
+			verdict: "PASS WITH WARNINGS",
+			want: []string{
+				"## Conversion warnings",
+				"3 conversion warnings in 1 ticket and 1 wiki page",
+				"### ticket #3\n\n- ⚠ comment 2: block kept\n",
+				"### wiki page Start\n\n- ⚠ page, versions 1–2: anchor dropped\n",
+			},
+		},
+		{
+			name:    "no warnings",
+			report:  &Report{Conversion: &exporter.ConversionSummary{}},
+			verdict: "PASS",
+			absent:  []string{"## Conversion warnings"},
+		},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			md := tt.report.Markdown("proj")
+			if got := tt.report.Verdict(); got != tt.verdict {
+				t.Errorf("verdict = %s, want %s", got, tt.verdict)
+			}
+			for _, s := range tt.want {
+				if !strings.Contains(md, s) {
+					t.Errorf("markdown lacks %q:\n%s", s, md)
+				}
+			}
+			for _, s := range tt.absent {
+				if strings.Contains(md, s) {
+					t.Errorf("markdown has %q:\n%s", s, md)
+				}
+			}
+		})
+	}
+}
+
+func TestLoadConversion(t *testing.T) {
+	cfg := &config.Config{}
+	cfg.ExportOptions.ExportDir = t.TempDir()
+
+	r := &Report{}
+	if err := loadConversion(r, cfg); err != nil {
+		t.Fatal(err)
+	}
+	if r.Conversion != nil || len(r.Warnings) != 1 || !strings.Contains(r.Warnings[0], "rerun the export") {
+		t.Errorf("missing file: conversion=%v warnings=%v", r.Conversion, r.Warnings)
+	}
+
+	var c exporter.ConversionWarnings
+	c.Add(trac.ConversionWarning{Ticket: 1, Field: trac.FieldDescription, Message: "m"})
+	if _, err := c.Write(cfg.ExportOptions.ExportDir); err != nil {
+		t.Fatal(err)
+	}
+	r = &Report{}
+	if err := loadConversion(r, cfg); err != nil {
+		t.Fatal(err)
+	}
+	if r.Conversion == nil || r.Conversion.Warnings != 1 || len(r.Warnings) != 0 {
+		t.Errorf("with file: conversion=%+v warnings=%v", r.Conversion, r.Warnings)
 	}
 }
