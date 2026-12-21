@@ -206,13 +206,15 @@ func convertTableOfContents(input string, keep func(string) string, warn func(st
 	})
 }
 
-// tocFlags and tocValueOptions are the TocMacro options that only change how
-// the current page's TOC looks. Any other argument names a page, or is one of
-// titleindex, sectionindex and from=, which also make the macro list other
-// pages.
+// tocFlags are the TocMacro flags that only change how the current page's TOC
+// looks. Like Trac's parse_args, a name=value argument is a keyword option
+// (heading=, depth=, or one the macro ignores), never a page name. from= reads
+// a page list from another page, titleindex and sectionindex list other pages,
+// and nofloat renders nothing, so those count as page arguments and the macro
+// is kept.
 var (
-	tocFlags        = []string{"noheading", "inline", "notitle", "reverse"}
-	tocValueOptions = []string{"heading=", "depth="}
+	tocFlags     = []string{"noheading", "inline", "notitle", "reverse", "nonumbering"}
+	reTOCKeyword = regexp.MustCompile(`^([A-Za-z_]\w*)=`)
 )
 
 // onlyTOCOptions reports whether every argument of a [[TOC(...)]] is a TocMacro
@@ -223,7 +225,7 @@ func onlyTOCOptions(args string) bool {
 		if arg == "" || slices.Contains(tocFlags, arg) {
 			continue
 		}
-		if !slices.ContainsFunc(tocValueOptions, func(o string) bool { return strings.HasPrefix(arg, o) }) {
+		if kw := reTOCKeyword.FindStringSubmatch(arg); kw == nil || kw[1] == "from" {
 			return false
 		}
 	}

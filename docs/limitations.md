@@ -59,7 +59,8 @@ in GitLab after the migration.
   options: PageOutline options such as levels or a title, and TOC options such
   as `depth=2` or `heading=...`, are dropped. `[[TOC(PageA, PageB)]]`, a list
   of other pages, is kept as it is, also when it mixes pages and options. So is
-  a TOC with `titleindex`, `sectionindex` or `from=`, which list other pages.
+  a TOC with `titleindex`, `sectionindex` or `from=`, which list other pages,
+  or `nofloat`, which makes Trac show nothing.
 - `{{{#!div ...}}}` and `{{{#!span ...}}}` wrappers are removed and their text
   is kept. Their `style` and `class` attributes are dropped. Other blocks with
   attributes, such as `{{{#!td style="..."}}}`, are kept as they are.
