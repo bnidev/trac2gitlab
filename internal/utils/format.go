@@ -187,15 +187,16 @@ func convertLists(input string, keep func(string) string) string {
 
 // convertTableOfContents rewrites [[TOC]] and [[PageOutline]] as [[_TOC_]].
 // GitLab's table of contents takes no options, so PageOutline options (levels,
-// title, inline) are dropped with a warning. [[TOC(PageA, PageB)]] lists other
-// pages, which GitLab cannot do, so it is kept with a warning.
+// title, inline) and TOC options (depth=2, heading=...) are dropped with a
+// warning. [[TOC(PageA, PageB)]] lists other pages, which GitLab cannot do, so
+// it is kept with a warning.
 func convertTableOfContents(input string, keep func(string) string, warn func(string, ...any)) string {
 	return reTOCMacro.ReplaceAllStringFunc(input, func(m string) string {
 		parts := reTOCMacro.FindStringSubmatch(m)
 		args := strings.TrimSpace(parts[2])
 		switch {
 		case args == "":
-		case parts[1] == "PageOutline":
+		case parts[1] == "PageOutline" || onlyTOCOptions(args):
 			warn("%s options dropped: GitLab's table of contents takes none", m)
 		default:
 			warn("%s kept: GitLab's table of contents cannot list other pages", m)
@@ -203,6 +204,32 @@ func convertTableOfContents(input string, keep func(string) string, warn func(st
 		}
 		return keep("[[_TOC_]]")
 	})
+}
+
+// tocFlags are the TocMacro flags that only change how the current page's TOC
+// looks. Like Trac's parse_args, a name=value argument is a keyword option
+// (heading=, depth=, or one the macro ignores), never a page name. from= reads
+// a page list from another page, titleindex and sectionindex list other pages,
+// and nofloat renders nothing, so those count as page arguments and the macro
+// is kept.
+var (
+	tocFlags     = []string{"noheading", "inline", "notitle", "reverse", "nonumbering"}
+	reTOCKeyword = regexp.MustCompile(`^([A-Za-z_]\w*)=`)
+)
+
+// onlyTOCOptions reports whether every argument of a [[TOC(...)]] is a TocMacro
+// option for the current page's TOC.
+func onlyTOCOptions(args string) bool {
+	for _, arg := range strings.Split(args, ",") {
+		arg = strings.TrimSpace(arg)
+		if arg == "" || slices.Contains(tocFlags, arg) {
+			continue
+		}
+		if kw := reTOCKeyword.FindStringSubmatch(arg); kw == nil || kw[1] == "from" {
+			return false
+		}
+	}
+	return true
 }
 
 // wrapperGone marks a line of a removed block wrapper. NUL is not valid in
