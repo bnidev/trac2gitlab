@@ -206,15 +206,17 @@ func convertTableOfContents(input string, keep func(string) string, warn func(st
 	})
 }
 
-// tocFlags and tocValueOptions are the options of Trac's TocMacro. Any other
-// argument names a page.
+// tocFlags and tocValueOptions are the TocMacro options that only change how
+// the current page's TOC looks. Any other argument names a page, or is one of
+// titleindex, sectionindex and from=, which also make the macro list other
+// pages.
 var (
-	tocFlags        = []string{"noheading", "inline", "notitle", "titleindex", "sectionindex", "reverse"}
-	tocValueOptions = []string{"heading=", "depth=", "from=", "to="}
+	tocFlags        = []string{"noheading", "inline", "notitle", "reverse"}
+	tocValueOptions = []string{"heading=", "depth="}
 )
 
 // onlyTOCOptions reports whether every argument of a [[TOC(...)]] is a TocMacro
-// option rather than a page name.
+// option for the current page's TOC.
 func onlyTOCOptions(args string) bool {
 	for _, arg := range strings.Split(args, ",") {
 		arg = strings.TrimSpace(arg)
