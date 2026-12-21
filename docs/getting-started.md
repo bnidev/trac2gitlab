@@ -95,8 +95,9 @@ in authors whose email exactly matches a GitLab account; those entries carry
 
 This is read-only. It writes `projects/my-project/reports/preflight.md` and
 blocks on a role below Owner/Administrator, an unreachable source, or a missing
-`mappings/users.yaml` (written by the previous two steps). Then resolve the
-identities against GitLab:
+`mappings/users.yaml` (written by the previous two steps). It also warns about
+every GitLab username in the mapping that does not exist. To see each identity
+resolved against GitLab:
 
 ```bash
 ./trac2gitlab users validate --project-dir projects/my-project --check-gitlab

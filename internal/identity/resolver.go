@@ -1,6 +1,7 @@
 package identity
 
 import (
+	"errors"
 	"fmt"
 	"strings"
 	"sync"
@@ -23,7 +24,9 @@ func NewResolver(client *gitlab.Client, projectID any) *Resolver {
 	return &Resolver{client: client, projectID: projectID}
 }
 
-// Resolve returns the GitLab user ID for username.
+// Resolve returns the GitLab user ID for username. An error wrapping
+// gitlab.ErrUserNotFound means GitLab has no such user; any other error means
+// the lookup itself failed.
 func (r *Resolver) Resolve(username string) (int64, error) {
 	username = strings.TrimSpace(username)
 	if username == "" {
@@ -41,11 +44,11 @@ func (r *Resolver) Resolve(username string) (int64, error) {
 	}
 
 	user, err := r.client.GetUserByUsername(username)
+	if errors.Is(err, gitlab.ErrUserNotFound) {
+		return 0, fmt.Errorf("gitlab user %q: %w", username, gitlab.ErrUserNotFound)
+	}
 	if err != nil {
 		return 0, err
-	}
-	if user == nil {
-		return 0, fmt.Errorf("gitlab user %q not found", username)
 	}
 	r.members[strings.ToLower(username)] = user.ID
 	return user.ID, nil
@@ -65,4 +68,27 @@ func (r *Resolver) loadMembers() error {
 	}
 	r.loaded = true
 	return nil
+}
+
+// Check looks up the GitLab username of every resolved user. found maps a
+// user's key to its GitLab ID; missing lists the users GitLab does not know.
+// A lookup that fails for another reason stops the check and is returned
+// instead: the mapping is then unverified, which is not the same as wrong.
+func (r *Resolver) Check(users []User) (found map[string]int64, missing []User, err error) {
+	found = map[string]int64{}
+	for _, user := range users {
+		if !user.Resolved() {
+			continue
+		}
+		id, err := r.Resolve(user.GitLab)
+		if errors.Is(err, gitlab.ErrUserNotFound) {
+			missing = append(missing, user)
+			continue
+		}
+		if err != nil {
+			return nil, nil, err
+		}
+		found[user.Key] = id
+	}
+	return found, missing, nil
 }
