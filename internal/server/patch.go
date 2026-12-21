@@ -32,13 +32,16 @@ func (s *Server) handlePatch(w http.ResponseWriter, r *http.Request) {
 	}
 	q := r.URL.Query()
 	apply := q.Get("apply") == "true"
+	// omnibus is a GitLab installed on the host (Linux package): the script
+	// runs gitlab-rails directly and the container name is not used.
+	omnibus := q.Get("omnibus") == "true"
 	container := q.Get("container")
-	if container == "" && q.Get("omnibus") != "true" {
+	if container == "" && !omnibus {
 		container = "gitlab"
 	}
 	// The name is copied into a shell script the user runs on the GitLab
 	// host, so only docker's own container-name alphabet is accepted.
-	if q.Get("omnibus") != "true" && !validContainerName(container) {
+	if !omnibus && !validContainerName(container) {
 		http.Error(w, "container must be a Docker container name (letters, digits, _ . -)", http.StatusBadRequest)
 		return
 	}
@@ -49,7 +52,7 @@ func (s *Server) handlePatch(w http.ResponseWriter, r *http.Request) {
 	}
 	ruby := importer.RenderAuthorPatch(rows, cfg.GitLab.ProjectID, apply)
 	writeJSON(w, map[string]any{
-		"shell":      importer.RenderShell(ruby, container, q.Get("omnibus") == "true"),
+		"shell":      importer.RenderShell(ruby, container, omnibus),
 		"unresolved": unresolved,
 		"rows":       len(rows),
 		"apply":      apply,

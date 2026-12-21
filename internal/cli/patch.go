@@ -31,7 +31,7 @@ func patchCmd(ctx *app.AppContext) *cobra.Command {
 			}
 
 			ruby := importer.RenderAuthorPatch(rows, ctx.Config.GitLab.ProjectID, apply)
-			fmt.Print(importer.RenderShell(ruby, container, omnibus))
+			_, _ = fmt.Fprint(cmd.OutOrStdout(), importer.RenderShell(ruby, container, omnibus))
 
 			// The script is complete for every mapped author, and the user
 			// accepted the unresolved ones at preflight. This is a warning, not a
