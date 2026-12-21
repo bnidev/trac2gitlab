@@ -97,14 +97,19 @@ func TestConversionWarningsReportImportedText(t *testing.T) {
 			want: []ConversionWarning{{Ticket: 5, Field: FieldDescription, Message: `heading anchor "#anchor" dropped: GitLab makes its own anchors`}},
 		},
 		{
-			name: "wiki page version",
-			call: func(c *Client) error { _, err := c.GetWikiPageVersion("Start", 4); return err },
+			name: "latest wiki page version",
+			call: func(c *Client) error { _, err := c.GetWikiPageVersion("Start", 4, true); return err },
 			resp: map[string]string{"wiki.getPage": str(warningMarkup)},
 			want: []ConversionWarning{{Page: "Start", Version: 4, Field: FieldPage, Message: `heading anchor "#anchor" dropped: GitLab makes its own anchors`}},
 		},
 		{
+			name: "older wiki page version, not imported",
+			call: func(c *Client) error { _, err := c.GetWikiPageVersion("Start", 1, false); return err },
+			resp: map[string]string{"wiki.getPage": str(warningMarkup)},
+		},
+		{
 			name: "clean text",
-			call: func(c *Client) error { _, err := c.GetWikiPageVersion("Start", 1); return err },
+			call: func(c *Client) error { _, err := c.GetWikiPageVersion("Start", 2, true); return err },
 			resp: map[string]string{"wiki.getPage": str("= Title =")},
 		},
 	}

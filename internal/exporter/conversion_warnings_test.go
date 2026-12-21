@@ -123,17 +123,14 @@ func TestSummarize(t *testing.T) {
 			firstOut: WarningItem{Where: "comment 3", Message: "m"},
 		},
 		{
-			name: "tickets and pages, versions merged",
+			name: "tickets and pages",
 			in: []trac.ConversionWarning{
 				{Ticket: 1, Field: trac.FieldDescription, Message: "a"},
 				{Ticket: 1, Field: trac.FieldDescription, Message: "b"},
 				{Ticket: 2, Field: trac.FieldDescription, Message: "a"},
-				{Page: "Start", Version: 1, Field: trac.FieldPage, Message: "x"},
-				{Page: "Start", Version: 2, Field: trac.FieldPage, Message: "x"},
-				{Page: "Start", Version: 3, Field: trac.FieldPage, Message: "x"},
 				{Page: "Start", Version: 5, Field: trac.FieldPage, Message: "x"},
 			},
-			text:     "7 conversion warnings in 2 tickets and 1 wiki page",
+			text:     "4 conversion warnings in 2 tickets and 1 wiki page",
 			tickets:  2,
 			pages:    1,
 			objects:  []string{"ticket #1", "ticket #2", "wiki page Start"},
@@ -145,7 +142,7 @@ func TestSummarize(t *testing.T) {
 			text:     "2 conversion warnings in 2 wiki pages",
 			pages:    2,
 			objects:  []string{"wiki page A", "wiki page B"},
-			firstOut: WarningItem{Where: "page", Message: "x", Versions: []int64{4}, VersionText: "version 4"},
+			firstOut: WarningItem{Where: "page", Message: "x"},
 		},
 	}
 	for _, tt := range tests {
@@ -165,19 +162,5 @@ func TestSummarize(t *testing.T) {
 				t.Errorf("first item = %+v, want %+v", s.Groups[0].Items[0], tt.firstOut)
 			}
 		})
-	}
-}
-
-func TestSummarizeMergesVersions(t *testing.T) {
-	s := Summarize([]trac.ConversionWarning{
-		{Page: "Start", Version: 1, Field: trac.FieldPage, Message: "x"},
-		{Page: "Start", Version: 2, Field: trac.FieldPage, Message: "x"},
-		{Page: "Start", Version: 3, Field: trac.FieldPage, Message: "x"},
-		{Page: "Start", Version: 5, Field: trac.FieldPage, Message: "x"},
-		{Page: "Start", Version: 5, Field: trac.FieldPage, Message: "y"},
-	})
-	items := s.Groups[0].Items
-	if len(items) != 2 || items[0].VersionText != "versions 1–3, 5" || items[1].VersionText != "version 5" {
-		t.Errorf("items = %+v", items)
 	}
 }

@@ -100,11 +100,7 @@ func writeConversion(b *strings.Builder, c *exporter.ConversionSummary) {
 	for _, g := range c.Groups {
 		fmt.Fprintf(b, "### %s\n\n", g.Object)
 		for _, item := range g.Items {
-			where := item.Where
-			if item.VersionText != "" {
-				where += ", " + item.VersionText
-			}
-			fmt.Fprintf(b, "- ⚠ %s: %s\n", where, item.Message)
+			fmt.Fprintf(b, "- ⚠ %s: %s\n", item.Where, item.Message)
 		}
 		b.WriteString("\n")
 	}

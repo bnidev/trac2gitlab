@@ -914,7 +914,7 @@ function renderConversion(conv) {
   box.hidden = !conv || conv.warnings === 0;
   $("conversionSummary").textContent = conv ? conv.text : "";
   $("conversionList").innerHTML = !conv ? "" : conv.groups.flatMap(g => g.items.map((it, i) =>
-    "<tr><td>" + (i ? "" : esc(g.object)) + "</td><td>" + esc(it.where + (it.versionText ? ", " + it.versionText : "")) +
+    "<tr><td>" + (i ? "" : esc(g.object)) + "</td><td>" + esc(it.where) +
     "</td><td>" + esc(it.message) + "</td></tr>")).join("");
 }
 

@@ -109,14 +109,10 @@ type WarningGroup struct {
 	Items  []WarningItem `json:"items"`
 }
 
-// WarningItem is one message within a ticket or page. A message repeated in
-// several versions of a wiki page is listed once, with its versions.
+// WarningItem is one message within a ticket or page.
 type WarningItem struct {
-	Where    string  `json:"where"` // "description", "comment 3", "page"
-	Message  string  `json:"message"`
-	Versions []int64 `json:"versions,omitempty"`
-	// VersionText names the versions, e.g. "versions 1–3, 5".
-	VersionText string `json:"versionText,omitempty"`
+	Where   string `json:"where"` // "description", "comment 3", "page"
+	Message string `json:"message"`
 }
 
 // ConversionSummary counts conversion warnings for display.
@@ -156,7 +152,6 @@ func plural(n int, word string) string {
 func Summarize(warnings []trac.ConversionWarning) ConversionSummary {
 	s := ConversionSummary{Warnings: len(warnings), Groups: []WarningGroup{}}
 	index := map[string]int{} // object -> group
-	items := map[string]int{} // object, where, message -> item
 	for _, w := range warnings {
 		object, where := fmt.Sprintf("ticket #%d", w.Ticket), w.Field
 		if w.Page != "" {
@@ -176,51 +171,8 @@ func Summarize(warnings []trac.ConversionWarning) ConversionSummary {
 				s.Tickets++
 			}
 		}
-		key := object + "\x00" + where + "\x00" + w.Message
-		if i, ok := items[key]; ok {
-			if w.Version != 0 {
-				item := &s.Groups[g].Items[i]
-				item.Versions = append(item.Versions, w.Version)
-			}
-			continue
-		}
-		item := WarningItem{Where: where, Message: w.Message}
-		if w.Version != 0 {
-			item.Versions = []int64{w.Version}
-		}
-		items[key] = len(s.Groups[g].Items)
-		s.Groups[g].Items = append(s.Groups[g].Items, item)
-	}
-	for g := range s.Groups {
-		for i := range s.Groups[g].Items {
-			item := &s.Groups[g].Items[i]
-			item.VersionText = versionText(item.Versions)
-		}
+		s.Groups[g].Items = append(s.Groups[g].Items, WarningItem{Where: where, Message: w.Message})
 	}
 	s.Text = s.describe()
 	return s
-}
-
-func versionText(versions []int64) string {
-	if len(versions) == 0 {
-		return ""
-	}
-	var parts []string
-	for start := 0; start < len(versions); {
-		end := start
-		for end+1 < len(versions) && versions[end+1] == versions[end]+1 {
-			end++
-		}
-		if end > start {
-			parts = append(parts, fmt.Sprintf("%d–%d", versions[start], versions[end]))
-		} else {
-			parts = append(parts, strconv.FormatInt(versions[start], 10))
-		}
-		start = end + 1
-	}
-	word := "versions "
-	if len(versions) == 1 {
-		word = "version "
-	}
-	return word + strings.Join(parts, ", ")
 }

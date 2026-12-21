@@ -109,7 +109,6 @@ func TestCheckIssueTimestampsClosedAt(t *testing.T) {
 func TestMarkdownListsConversionWarnings(t *testing.T) {
 	summary := exporter.Summarize([]trac.ConversionWarning{
 		{Ticket: 3, Field: trac.FieldComment, Comment: "2", Message: "block kept"},
-		{Page: "Start", Version: 1, Field: trac.FieldPage, Message: "anchor dropped"},
 		{Page: "Start", Version: 2, Field: trac.FieldPage, Message: "anchor dropped"},
 	})
 	tests := []struct {
@@ -125,9 +124,9 @@ func TestMarkdownListsConversionWarnings(t *testing.T) {
 			verdict: "PASS WITH WARNINGS",
 			want: []string{
 				"## Conversion warnings",
-				"3 conversion warnings in 1 ticket and 1 wiki page",
+				"2 conversion warnings in 1 ticket and 1 wiki page",
 				"### ticket #3\n\n- ⚠ comment 2: block kept\n",
-				"### wiki page Start\n\n- ⚠ page, versions 1–2: anchor dropped\n",
+				"### wiki page Start\n\n- ⚠ page: anchor dropped\n",
 			},
 		},
 		{
