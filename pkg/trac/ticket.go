@@ -16,6 +16,9 @@ type Ticket struct {
 	Attachments []Attachment
 	History     []ChangeLogEntry
 	Comments    []ChangeLogEntry
+	// StatusChanges holds the changes of the status field, so the importer can
+	// find when a ticket was closed. Older exports do not have it.
+	StatusChanges []ChangeLogEntry
 }
 
 // GetAllTicketIDs queries Trac for all matching ticket IDs
@@ -65,19 +68,20 @@ func (c *Client) GetTicket(id int) (*Ticket, error) {
 		return nil, fmt.Errorf("failed to get attachments for ticket %d: %w", id, err)
 	}
 
-	descriptions, comments, err := c.GetTicketHistory(id)
+	history, err := c.GetTicketHistory(id)
 	if err != nil {
 		return nil, fmt.Errorf("failed to get ticket history for %d: %w", id, err)
 	}
 
 	return &Ticket{
-		ID:          ticketID,
-		TimeCreated: timeCreated,
-		TimeChanged: timeChanged,
-		Attributes:  attributes,
-		Attachments: attachments,
-		History:     descriptions,
-		Comments:    comments,
+		ID:            ticketID,
+		TimeCreated:   timeCreated,
+		TimeChanged:   timeChanged,
+		Attributes:    attributes,
+		Attachments:   attachments,
+		History:       history.Descriptions,
+		Comments:      history.Comments,
+		StatusChanges: history.StatusChanges,
 	}, nil
 }
 
@@ -91,54 +95,68 @@ type ChangeLogEntry struct {
 	Permanent int64
 }
 
-// GetTicketHistory retrieves the change log for a specific ticket ID,
-// returning description and comment entries separately.
-func (c *Client) GetTicketHistory(id int) ([]ChangeLogEntry, []ChangeLogEntry, error) {
+// TicketHistory is the part of a ticket's change log that the export keeps.
+type TicketHistory struct {
+	Descriptions  []ChangeLogEntry
+	Comments      []ChangeLogEntry
+	StatusChanges []ChangeLogEntry
+}
+
+// GetTicketHistory retrieves the change log for a specific ticket ID, keeping
+// the description, comment and status entries.
+func (c *Client) GetTicketHistory(id int) (TicketHistory, error) {
 	var resp []any
 	err := c.rpc.Call("ticket.changeLog", []any{id}, &resp)
 	if err != nil {
-		return nil, nil, fmt.Errorf("ticket.changeLog call failed: %w", err)
+		return TicketHistory{}, fmt.Errorf("ticket.changeLog call failed: %w", err)
 	}
+	return parseTicketHistory(id, resp)
+}
 
-	var descriptions []ChangeLogEntry
-	var comments []ChangeLogEntry
-
+func parseTicketHistory(id int, resp []any) (TicketHistory, error) {
+	var history TicketHistory
 	for i, item := range resp {
 		fields, ok := item.([]any)
 		if !ok || len(fields) != 6 {
-			return nil, nil, fmt.Errorf("unexpected changelog format at index %d", i)
+			return TicketHistory{}, fmt.Errorf("unexpected changelog format at index %d", i)
+		}
+
+		field := fmt.Sprintf("%v", fields[2])
+		var list *[]ChangeLogEntry
+		switch field {
+		case "description":
+			list = &history.Descriptions
+		case "comment":
+			list = &history.Comments
+		case "status":
+			list = &history.StatusChanges
+		default:
+			continue
+		}
+
+		// Status values are names such as "closed", not wiki text.
+		value := func(v any) *string {
+			if v == nil {
+				return nil
+			}
+			val := fmt.Sprintf("%v", v)
+			if field != "status" {
+				val = toMarkdown(val, "ticket", id, "change", i)
+			}
+			return &val
 		}
 
 		time, _ := utils.ParseRequiredTracTime(fields[0])
-
-		var oldValue, newValue *string
-		if fields[3] != nil {
-			val := toMarkdown(fmt.Sprintf("%v", fields[3]), "ticket", id, "change", i)
-			oldValue = &val
-		}
-		if fields[4] != nil {
-			val := toMarkdown(fmt.Sprintf("%v", fields[4]), "ticket", id, "change", i)
-			newValue = &val
-		}
-
-		entry := ChangeLogEntry{
+		*list = append(*list, ChangeLogEntry{
 			Time:      time,
 			Author:    fmt.Sprintf("%v", fields[1]),
-			Field:     fmt.Sprintf("%v", fields[2]),
-			OldValue:  oldValue,
-			NewValue:  newValue,
+			Field:     field,
+			OldValue:  value(fields[3]),
+			NewValue:  value(fields[4]),
 			Permanent: fields[5].(int64),
-		}
-
-		switch entry.Field {
-		case "description":
-			descriptions = append(descriptions, entry)
-		case "comment":
-			comments = append(comments, entry)
-		}
+		})
 	}
-
-	return descriptions, comments, nil
+	return history, nil
 }
 
 type TicketField struct {

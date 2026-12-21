@@ -175,9 +175,9 @@ func checkIssueTimestamps(report *Report, issue *gitlab.Issue, ticket importer.I
 		return
 	}
 	if closed {
-		changed, err := time.Parse(time.RFC3339, ticket.TimeChanged)
-		if err == nil && !closeEnough(issue.ClosedAt, changed) {
-			report.warn("issue #%d closed_at drift: GitLab %v vs Trac %s", ticket.ID, formatTime(issue.ClosedAt), ticket.TimeChanged)
+		want, err := ticket.ClosedAt()
+		if err == nil && !closeEnough(issue.ClosedAt, want) {
+			report.warn("issue #%d closed_at drift: GitLab %v vs Trac %s", ticket.ID, formatTime(issue.ClosedAt), want.UTC().Format(time.RFC3339))
 		}
 	}
 }

@@ -6,6 +6,7 @@ import (
 	"time"
 
 	"github.com/bnidev/trac2gitlab/internal/importer"
+	"github.com/bnidev/trac2gitlab/pkg/gitlab"
 	"github.com/bnidev/trac2gitlab/pkg/trac"
 )
 
@@ -73,5 +74,32 @@ func TestLinkPresent(t *testing.T) {
 	}
 	if linkPresent("nothing", record) {
 		t.Fatal("absent link should not match")
+	}
+}
+
+func TestCheckIssueTimestampsClosedAt(t *testing.T) {
+	str := func(s string) *string { return &s }
+	closed := time.Date(2020, 5, 1, 0, 0, 0, 0, time.UTC)
+	changed := time.Date(2021, 6, 1, 0, 0, 0, 0, time.UTC)
+	tests := []struct {
+		name     string
+		changes  []trac.ChangeLogEntry
+		closedAt time.Time
+		warns    bool
+	}{
+		{"close date matches the status change", []trac.ChangeLogEntry{{Time: closed, Field: "status", NewValue: str("closed")}}, closed, false},
+		{"last change is not the close date", []trac.ChangeLogEntry{{Time: closed, Field: "status", NewValue: str("closed")}}, changed, true},
+		{"older export falls back to the last change", nil, changed, false},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			ticket := importer.IssueRaw{ID: 1, TimeCreated: closed.Format(time.RFC3339), TimeChanged: changed.Format(time.RFC3339), StatusChanges: tt.changes}
+			ticket.Attributes.Status = "closed"
+			report := &Report{}
+			checkIssueTimestamps(report, &gitlab.Issue{State: "closed", CreatedAt: &closed, ClosedAt: &tt.closedAt}, ticket)
+			if got := len(report.Warnings) > 0; got != tt.warns {
+				t.Fatalf("warnings = %v", report.Warnings)
+			}
+		})
 	}
 }

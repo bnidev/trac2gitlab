@@ -66,6 +66,38 @@ func TestRerunLeavesIssueAlone(t *testing.T) {
 	}
 }
 
+// The close date is the last change to closed, not the last change, both when
+// the issue is created and when a rerun closes it.
+func TestCloseDateIsTheStatusChange(t *testing.T) {
+	fake := &fakeTarget{milestoneState: "active"}
+	client, cfg := targetFixture(t, fake.mux())
+	write := func(status, changed, statusChanges string) {
+		t.Helper()
+		writeFixture(t, filepath.Join(cfg.ExportOptions.ExportDir, "tickets", "ticket-1.json"),
+			`{"ID":1,"TimeCreated":"2020-01-02T03:04:05Z","TimeChanged":"`+changed+`",
+			"Attributes":{"summary":"T","status":"`+status+`","description":"text"},"StatusChanges":[`+statusChanges+`]}`)
+	}
+	run := func(want string) {
+		t.Helper()
+		if res, err := ImportIssues(client, cfg); err != nil || res.Failed != 0 {
+			t.Fatalf("issues: %+v, %v", res, err)
+		}
+		if got := fake.issue["closed_at"]; fake.issue["state"] != "closed" || got != want {
+			t.Fatalf("state %v, closed_at %v; want closed at %s", fake.issue["state"], got, want)
+		}
+	}
+
+	write("closed", "2021-06-01T00:00:00Z", `{"Time":"2020-05-01T00:00:00Z","Field":"status","OldValue":"new","NewValue":"closed"}`)
+	run("2020-05-01T00:00:00Z")
+
+	// Reopened and closed again in Trac after the first run.
+	fake.issue["state"] = "opened"
+	write("closed", "2022-02-01T00:00:00Z", `{"Time":"2020-05-01T00:00:00Z","Field":"status","OldValue":"new","NewValue":"closed"},
+		{"Time":"2022-01-01T00:00:00Z","Field":"status","OldValue":"closed","NewValue":"reopened"},
+		{"Time":"2022-01-15T00:00:00Z","Field":"status","OldValue":"reopened","NewValue":"closed"}`)
+	run("2022-01-15T00:00:00Z")
+}
+
 func TestLongTitleIsShortened(t *testing.T) {
 	fake := &fakeTarget{milestoneState: "active"}
 	client, cfg := targetFixture(t, fake.mux())

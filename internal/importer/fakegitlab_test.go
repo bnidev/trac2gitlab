@@ -60,6 +60,10 @@ func (f *fakeTarget) mux() *http.ServeMux {
 		}
 		if event := in["state_event"]; event != nil {
 			f.issue["state"] = map[any]string{"close": "closed", "reopen": "opened"}[event]
+			// GitLab takes closed_at from updated_at.
+			if event == "close" {
+				f.issue["closed_at"] = in["updated_at"]
+			}
 		}
 		reply(w, f.issue)
 	}
