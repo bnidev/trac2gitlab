@@ -16,7 +16,7 @@ func serveCmd(ctx *app.AppContext) *cobra.Command {
 	var open bool
 	cmd := &cobra.Command{
 		Use:   "serve",
-		Short: "Serve a read-only migration dashboard (slice 1)",
+		Short: "Serve the migration wizard in the browser (localhost only)",
 		RunE: func(cmd *cobra.Command, args []string) error {
 			srv, err := server.New(root, ctx.Logger)
 			if err != nil {
