@@ -7,6 +7,7 @@ import (
 	"net/http/httptest"
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 
 	"github.com/bnidev/trac2gitlab/internal/config"
@@ -94,4 +95,52 @@ func fakeProject(t *testing.T) *config.Config {
 	cfg.GitLab.BaseURL, cfg.GitLab.APIPath, cfg.GitLab.ProjectID = srv.URL, "/api/v4", 1
 	cfg.ExportOptions.ExportDir = filepath.Join(dir, "data")
 	return cfg
+}
+
+// TestMigrateRefusesForeignMilestone: a milestone somebody else made stops the
+// run before anything is written, in GitLab or in the project directory (#131).
+func TestMigrateRefusesForeignMilestone(t *testing.T) {
+	writes := 0
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.Method != http.MethodGet {
+			writes++
+		}
+		w.Header().Set("Content-Type", "application/json")
+		body := `[]`
+		switch r.URL.Path {
+		case "/api/v4/projects/1":
+			body = `{"id":1,"path_with_namespace":"g/p"}`
+		case "/api/v4/version", "/api/v4/user":
+			body = `{"version":"19.5.5","id":1}`
+		case "/api/v4/projects/1/milestones":
+			body = `[{"id":7,"title":"2.0","description":"pre-existing","state":"active"}]`
+		}
+		_, _ = io.WriteString(w, body)
+	}))
+	t.Cleanup(srv.Close)
+	cfg := fakeProject(t)
+	cfg.GitLab.BaseURL = srv.URL
+	cfg.ImportOptions.ImportMilestones = true
+	dir := filepath.Join(cfg.ExportOptions.ExportDir, "milestones")
+	if err := os.MkdirAll(dir, 0755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(dir, "milestone-2.0.json"), []byte(`{"name":"2.0","description":"from Trac"}`), 0644); err != nil {
+		t.Fatal(err)
+	}
+
+	for _, dryRun := range []bool{true, false} {
+		cfg.DryRun = dryRun
+		if _, err := Migrate(cfg, nil); err == nil || !strings.Contains(err.Error(), `milestone "2.0"`) {
+			t.Fatalf("dry-run=%v: err = %v, want it to name the milestone", dryRun, err)
+		}
+	}
+	if writes != 0 {
+		t.Fatalf("%d write requests, want none", writes)
+	}
+	for _, path := range []string{"state/migration.yaml", "data/trac-milestones.json"} {
+		if _, err := os.Stat(filepath.Join(cfg.ProjectDir, path)); !os.IsNotExist(err) {
+			t.Fatalf("%s was written: %v", path, err)
+		}
+	}
 }

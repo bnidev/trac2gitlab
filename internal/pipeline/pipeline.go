@@ -224,6 +224,11 @@ func Migrate(cfg *config.Config, progress *Progress) (*state.Migration, error) {
 			return nil, err
 		}
 	}
+	if cfg.ImportOptions.ImportMilestones && !cfg.DryRun {
+		if err := importer.StartMilestoneRecords(client, cfg, cfg.GitLab.ProjectID, present); err != nil {
+			return nil, err
+		}
+	}
 
 	statePath := filepath.Join(cfg.ProjectDir, "state", "migration.yaml")
 	saved, err := state.Load(statePath)
