@@ -127,6 +127,11 @@ show up before the import, and one that a new mapping resolves is gone.
 - Exports of older versions added `.md` to these links. The import repairs links
   to Trac objects. It cannot repair every URL: `http://example.org.md` could be
   right. Run the export again to fix those.
+- URLs and the targets of other links, such as `source:trunk/__init__.py`, are
+  not formatted, even if they contain Trac markup such as `__` or `''`. As in
+  Trac, a URL without brackets ends before punctuation or markup that follows it.
+  Exports of older versions changed such URLs, for example to
+  `http://example.org/x<u>y</u>z`. Run the export again, then the import.
 - Other macros with arguments, such as `[[TitleIndex(Parent/)]]`, are kept as
   they are. A macro without them, such as `[[TitleIndex]]`, becomes a page link.
   Trac's built-in macros of that kind get a warning; one from a plugin cannot be
