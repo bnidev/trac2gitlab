@@ -37,7 +37,7 @@ func (c *Client) SetConversionWarningHandler(fn func(ConversionWarning)) {
 func (c *Client) toMarkdown(text string, where ConversionWarning, report bool) string {
 	out, warnings := utils.ConvertTracToMarkdown(text)
 	for _, msg := range warnings {
-		slog.Warn("Trac markup kept or changed during conversion", append([]any{"detail", msg}, where.logAttrs()...)...)
+		slog.Warn("Trac markup kept or changed during conversion", append([]any{"detail", msg}, where.LogAttrs()...)...)
 		if report && c.onWarning != nil {
 			w := where
 			w.Message = msg
@@ -47,8 +47,8 @@ func (c *Client) toMarkdown(text string, where ConversionWarning, report bool) s
 	return out
 }
 
-// logAttrs names the text as slog key/value pairs, leaving out empty parts.
-func (w ConversionWarning) logAttrs() []any {
+// LogAttrs names the text as slog key/value pairs, leaving out empty parts.
+func (w ConversionWarning) LogAttrs() []any {
 	var attrs []any
 	if w.Ticket != 0 {
 		attrs = append(attrs, "ticket", w.Ticket)

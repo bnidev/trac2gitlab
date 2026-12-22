@@ -113,7 +113,8 @@ The report covers issues, notes, attachments, wiki, labels, timestamps,
 authors, and owners. Missing objects are errors; author/timestamp drift and a
 lost owner are warnings, and so is a mapped owner who is not the assignee when
 `assign_owners` is on. It
-also lists the export's conversion warnings, grouped by ticket and wiki page.
+also lists the conversion warnings and the references kept as Trac text, grouped
+by ticket and wiki page.
 
 If the last export is incomplete, the verdict is `FAIL` and the report names the
 export error, because missing content cannot be compared. Rerun the export, then

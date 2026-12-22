@@ -47,10 +47,9 @@ func (c *ConversionWarnings) Write(exportDir string) ([]trac.ConversionWarning, 
 	if list == nil {
 		list = []trac.ConversionWarning{}
 	}
-	slices.SortStableFunc(list, compareWarnings)
 	// The users step fetches every ticket a second time, which repeats its
-	// warnings; an identical record is the same warning.
-	list = slices.Compact(list)
+	// warnings.
+	list = SortWarnings(list)
 
 	data, err := json.MarshalIndent(conversionWarningsFile{Warnings: list}, "", "  ")
 	if err != nil {
@@ -84,6 +83,13 @@ func LoadConversionWarnings(exportDir string) (warnings []trac.ConversionWarning
 		file.Warnings = []trac.ConversionWarning{}
 	}
 	return file.Warnings, true, nil
+}
+
+// SortWarnings sorts warnings by ticket and wiki page, in place, and drops
+// repeats: an identical record is the same warning.
+func SortWarnings(list []trac.ConversionWarning) []trac.ConversionWarning {
+	slices.SortStableFunc(list, compareWarnings)
+	return slices.Compact(list)
 }
 
 // fieldOrder puts a ticket's description before its comments.

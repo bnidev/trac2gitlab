@@ -40,7 +40,8 @@ type Report struct {
 	Errors      []string
 	Warnings    []string
 	// Conversion lists the Trac markup the export could not convert exactly,
-	// from data/conversion-warnings.json. Nil when the file is missing.
+	// from data/conversion-warnings.json, and the references the importer
+	// keeps. Nil when the file is missing and no reference is kept.
 	Conversion *exporter.ConversionSummary
 	// ExportProblem says why the last export is incomplete, "" when it is not.
 	ExportProblem string
@@ -405,16 +406,18 @@ func checkWiki(report *Report, client *gitlab.Client, cfg *config.Config, projec
 	}
 }
 
-// loadConversion adds the export's conversion warnings to the report. An
+// loadConversion adds the conversion warnings to the report. An
 // export made before they were kept has no file; rerunning it lists them.
 func loadConversion(report *Report, cfg *config.Config) error {
-	warnings, found, err := exporter.LoadConversionWarnings(cfg.ExportOptions.ExportDir)
+	warnings, found, err := importer.LoadWarnings(cfg)
 	if err != nil {
 		return err
 	}
 	if !found {
 		report.warn("%s is missing: rerun the export to list the Trac markup it could not convert", exporter.ConversionWarningsFile)
-		return nil
+		if len(warnings) == 0 {
+			return nil
+		}
 	}
 	summary := exporter.Summarize(warnings)
 	report.Conversion = &summary

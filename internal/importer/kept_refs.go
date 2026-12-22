@@ -1,0 +1,148 @@
+package importer
+
+import (
+	"encoding/json"
+	"fmt"
+	"os"
+	"path/filepath"
+	"regexp"
+	"strings"
+
+	"github.com/bnidev/trac2gitlab/internal/config"
+	"github.com/bnidev/trac2gitlab/internal/exporter"
+	"github.com/bnidev/trac2gitlab/internal/references"
+	"github.com/bnidev/trac2gitlab/internal/utils"
+	"github.com/bnidev/trac2gitlab/pkg/trac"
+)
+
+// LoadWarnings returns the export's conversion warnings together with the
+// references the importer keeps as Trac text, sorted. found is false when the
+// export has no conversion warnings file.
+func LoadWarnings(cfg *config.Config) (warnings []trac.ConversionWarning, found bool, err error) {
+	warnings, found, err = exporter.LoadConversionWarnings(cfg.ExportOptions.ExportDir)
+	if err != nil {
+		return nil, found, err
+	}
+	kept, err := KeptReferences(cfg)
+	if err != nil {
+		return nil, found, err
+	}
+	return exporter.SortWarnings(append(warnings, kept...)), found, nil
+}
+
+// KeptReferences lists the references in the exported tickets, comments and
+// wiki pages that the importer cannot resolve and leaves as Trac text. It
+// applies the importer's own rules to data/ and the mappings, as if every
+// attachment were uploaded: a failed upload is an error of its phase. Nothing
+// is stored, so the list is the same for a dry-run, a real run, a resumed run
+// and any target, and always fits the current export and mappings.
+func KeptReferences(cfg *config.Config) ([]trac.ConversionWarning, error) {
+	refs, err := loadReferences(cfg)
+	if err != nil {
+		return nil, err
+	}
+	var warnings []trac.ConversionWarning
+	add := func(where trac.ConversionWarning, text, noAttachment string) {
+		for _, message := range keptReferences(refs, text, noAttachment, cfg.References.Enabled) {
+			where.Message = message
+			warnings = append(warnings, where)
+		}
+	}
+
+	ticketsDir := filepath.Join(cfg.ExportOptions.ExportDir, "tickets")
+	var tickets [][]byte
+	if _, err := os.Stat(ticketsDir); err == nil {
+		if tickets, err = utils.ReadFilesFromDir(ticketsDir, ".json", os.Stderr); err != nil {
+			return nil, fmt.Errorf("read tickets: %w", err)
+		}
+	}
+	for _, data := range tickets {
+		var ticket IssueRaw
+		if err := json.Unmarshal(data, &ticket); err != nil {
+			return nil, fmt.Errorf("parse ticket: %w", err)
+		}
+		id := int64(ticket.ID)
+		uploaded := map[string]attachmentRecord{}
+		if cfg.ImportOptions.ImportAttachments {
+			for _, a := range ticket.Attachments {
+				uploaded[attachmentKey(id, a.Filename)] = attachmentRecord{URL: "upload"}
+			}
+		}
+		text, _ := resolveAttachmentRefs(ticket.Attributes.Description, ticketAttachmentURL(id, uploaded))
+		add(trac.ConversionWarning{Ticket: id, Field: trac.FieldDescription}, text, "it matches no uploaded attachment of this ticket")
+
+		for _, comment := range ticket.Comments {
+			body, ok := CommentBody(comment)
+			if !ok || comment.Time.IsZero() {
+				continue
+			}
+			where := trac.ConversionWarning{Ticket: id, Field: trac.FieldComment}
+			if comment.OldValue != nil {
+				where.Comment = trac.CommentNumber(*comment.OldValue)
+			}
+			add(where, body, "attachment references in comments are not converted")
+		}
+	}
+
+	pages, err := CollectWikiPages(filepath.Join(cfg.ExportOptions.ExportDir, "wiki"))
+	if err != nil {
+		return nil, err
+	}
+	uploaded := map[string]wikiAttachmentRecord{}
+	for name, page := range pages {
+		if cfg.ExportOptions.WikiExcluded(name, page.Meta.Author) {
+			delete(pages, name)
+			continue
+		}
+		for _, a := range page.Meta.Attachments {
+			uploaded[wikiAttachmentKey(name, a.Filename)] = wikiAttachmentRecord{URL: "upload"}
+		}
+	}
+	for name, page := range pages {
+		content, err := os.ReadFile(page.ContentPath)
+		if err != nil {
+			return nil, fmt.Errorf("read wiki page %q: %w", name, err)
+		}
+		text, _ := resolveWikiAttachmentRefs(string(content), name, uploaded)
+		add(trac.ConversionWarning{Page: name, Version: page.Meta.Version, Field: trac.FieldPage}, text, "it matches no uploaded attachment of this page")
+	}
+	return exporter.SortWarnings(warnings), nil
+}
+
+// reKeptRef finds Trac references in imported text. Macros other than Image
+// (the export reports those), link targets and URLs match without a group, so
+// nothing inside them is taken for a reference. A leading ! escapes in Trac.
+var reKeptRef = regexp.MustCompile(`(!?\[\[Image\(.*?\)\]\])` +
+	`|\[\[[\w/+.-]+\??\(.*?\)\]\]|\]\([^)\n]*\)|https?://\S+` +
+	`|(!?\b(?:raw-)?attachment:(?:"[^"\n]+"[^\s\])|]*|[^\s\])|"]+))` +
+	`|(?i:(!?\bchangeset:"?[0-9a-f]+[^\s\])|]*)` +
+	`|(!?\b(?:comment:\w+:)?ticket:#?\d+)` +
+	`|(!?\bwiki:[^\s\])|]+))`)
+
+// keptReferences returns a message for each reference still in text, whose
+// attachments are already resolved, after the reference rewrite. Code is left
+// out. tracLinks is false when the project turned the reference rewrite off:
+// ticket, changeset and wiki references then stay on purpose.
+func keptReferences(refs *references.Refs, text, noAttachment string, tracLinks bool) []string {
+	var messages []string
+	reasons := []string{
+		noAttachment,
+		noAttachment,
+		"no commit for it in the changeset mapping",
+		"not in the ticket mapping",
+		"no imported wiki page with that name",
+	}
+	utils.OutsideCode(refs.Rewrite(text), func(text string) string {
+		for _, m := range reKeptRef.FindAllStringSubmatch(text, -1) {
+			for i, reason := range reasons {
+				ref := strings.TrimRight(m[i+1], ".,;:!?")
+				if ref == "" || ref[0] == '!' || (i > 1 && !tracLinks) {
+					continue
+				}
+				messages = append(messages, ref+" kept: "+reason)
+			}
+		}
+		return text
+	})
+	return messages
+}

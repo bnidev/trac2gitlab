@@ -43,7 +43,8 @@ again to complete the export.
 
 Trac markup that could not be converted exactly is listed in
 `data/conversion-warnings.json` (an empty list when there is none). Each export
-replaces the file.
+replaces the file. References that the import will keep as Trac text, such as an
+image from another ticket, are logged and listed in the validation report.
 
 ## `discover`
 
@@ -128,7 +129,7 @@ trac2gitlab validate --project-dir projects/my-project
 ```
 
 Compares the export with GitLab and writes `reports/validation.md`. Exits
-non-zero on `FAIL`. The report also lists the export's conversion warnings,
+non-zero on `FAIL`. The report also lists the conversion warnings and kept references,
 grouped by ticket and wiki page; any of them make the verdict
 `PASS WITH WARNINGS`. If the last export is incomplete, the verdict is `FAIL` and
 the export error is named.

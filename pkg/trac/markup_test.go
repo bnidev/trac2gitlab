@@ -129,8 +129,8 @@ func TestConversionWarningsReportImportedText(t *testing.T) {
 
 func TestCommentNumber(t *testing.T) {
 	for in, want := range map[string]string{"3": "3", "2.3": "3", "1.2.10": "10", "": ""} {
-		if got := commentNumber(in); got != want {
-			t.Errorf("commentNumber(%q) = %q, want %q", in, got, want)
+		if got := CommentNumber(in); got != want {
+			t.Errorf("CommentNumber(%q) = %q, want %q", in, got, want)
 		}
 	}
 }

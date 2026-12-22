@@ -153,6 +153,18 @@ func Export(cfg *config.Config, progress *Progress) error {
 		slog.Info(text, "file", path)
 		progress.emit("wrote %s: %s", path, text)
 	}
+	// References the import will keep are worth knowing now, but they are not
+	// a fault of the export.
+	if kept, err := importer.KeptReferences(cfg); err != nil {
+		slog.Warn("Could not check the references in the export", "errorMsg", err)
+	} else {
+		for _, w := range kept {
+			slog.Warn("Trac reference will be kept as text", append([]any{"detail", w.Message}, w.LogAttrs()...)...)
+		}
+		if len(kept) > 0 {
+			progress.emit("%d Trac references cannot be resolved and stay as text", len(kept))
+		}
+	}
 	exportErr := errors.Join(errs...)
 	now := time.Now().UTC()
 	record := state.Export{Status: state.StatusCompleted, StartedAt: start, FinishedAt: &now}

@@ -8,6 +8,7 @@ import (
 	"github.com/bnidev/trac2gitlab/internal/config"
 	"github.com/bnidev/trac2gitlab/internal/discover"
 	"github.com/bnidev/trac2gitlab/internal/exporter"
+	"github.com/bnidev/trac2gitlab/internal/importer"
 )
 
 // handleExportSummary counts what the export wrote to data/, so the Export
@@ -28,14 +29,15 @@ func (s *Server) handleExportSummary(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, err.Error(), http.StatusInternalServerError)
 		return
 	}
-	// No file means an export made before conversion warnings were kept.
+	// No file means an export made before conversion warnings were kept. Kept
+	// references are found without it.
 	var conversion *exporter.ConversionSummary
-	warnings, found, err := exporter.LoadConversionWarnings(cfg.ExportOptions.ExportDir)
+	warnings, found, err := importer.LoadWarnings(&cfg)
 	if err != nil {
 		http.Error(w, err.Error(), http.StatusInternalServerError)
 		return
 	}
-	if found {
+	if found || len(warnings) > 0 {
 		summary := exporter.Summarize(warnings)
 		conversion = &summary
 	}
