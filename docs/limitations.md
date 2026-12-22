@@ -55,6 +55,12 @@
 - References to several tickets, such as `ticket:1-3` or `ticket:1,2`, stay as
   text and are listed with the conversion warnings. `ticket:1, ticket:2`
   becomes two links.
+- `#1-3` and `#1,3` stay as text too. They are only listed when
+  the ticket mapping gives one of these tickets another issue number.
+  Outside titles, a backslash (`\#1-3`) then keeps GitLab from linking `#1` to
+  the wrong issue. It does not show. In a title, GitLab can still link it.
+  Older versions changed the first number (`#9-3`). A rerun corrects that in
+  issue titles, descriptions and wiki pages, but not in imported comments.
 - Issue titles cannot hold links. Only `ticket:3` becomes `#3` there; wiki and
   changeset references stay as text.
 - A rerun also rewrites the ticket references of comments that an older version
