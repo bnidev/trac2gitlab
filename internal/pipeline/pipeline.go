@@ -230,6 +230,11 @@ func Migrate(cfg *config.Config, progress *Progress) (*state.Migration, error) {
 	if err := client.ValidateGitLab(); err != nil {
 		return nil, fmt.Errorf("GitLab validation failed: %w", err)
 	}
+	project, err := client.GetProject(cfg.GitLab.ProjectID)
+	if err != nil {
+		return nil, err
+	}
+	target := state.Target{Key: importer.TargetKey(project), URL: cfg.GitLab.BaseURL, ID: int(project.ID), Path: project.PathWithNamespace}
 	// Before anything is written: never overwrite content that is not ours.
 	existing, err := client.ListProjectIssues(cfg.GitLab.ProjectID)
 	if err != nil {
@@ -256,8 +261,14 @@ func Migrate(cfg *config.Config, progress *Progress) (*state.Migration, error) {
 		return nil, err
 	}
 	// A dry-run keeps the last real run alongside it; a real run continues
-	// only from the last real run.
+	// only from the last real run, and only when that wrote to the same target.
+	if last := saved.LastExecuteRun(); !cfg.DryRun && last != nil && !last.RanOn(target) {
+		saved = &state.Migration{Status: state.StatusPending}
+	}
 	run := state.Begin(saved, cfg.DryRun)
+	if !cfg.DryRun {
+		run.Target, run.ExportStartedAt = &target, state.ExportStartedAt(cfg.ProjectDir)
+	}
 	run.Status = state.StatusRunning
 	if err := run.Save(statePath); err != nil {
 		return nil, err

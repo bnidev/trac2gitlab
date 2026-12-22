@@ -200,7 +200,8 @@ func (s *Server) handlePutConnection(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "invalid JSON connection form", http.StatusBadRequest)
 		return
 	}
-	if _, err := config.LoadProject(dir); err != nil {
+	before, err := config.LoadProject(dir)
+	if err != nil {
 		http.Error(w, err.Error(), http.StatusBadRequest)
 		return
 	}
@@ -269,6 +270,10 @@ func (s *Server) handlePutConnection(w http.ResponseWriter, r *http.Request) {
 	if err := mergeDotEnv(filepath.Join(dir, ".env"), env); err != nil {
 		http.Error(w, err.Error(), http.StatusInternalServerError)
 		return
+	}
+	if after, err := config.LoadProject(dir); err == nil && (after.GitLab.BaseURL != before.GitLab.BaseURL ||
+		after.GitLab.Project != before.GitLab.Project || after.GitLab.ProjectID != before.GitLab.ProjectID) {
+		s.Jobs.ForgetExecute(dir)
 	}
 	s.log(r, "connection saved", "projectDir", dir)
 	writeJSON(w, map[string]any{"ok": true})

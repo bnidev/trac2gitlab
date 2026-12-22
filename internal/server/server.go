@@ -11,6 +11,7 @@ import (
 	"path/filepath"
 	"strings"
 
+	"github.com/bnidev/trac2gitlab/internal/config"
 	"github.com/bnidev/trac2gitlab/internal/state"
 )
 
@@ -102,6 +103,14 @@ func (s *Server) handleProjects(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, ListProjects(s.Root))
 }
 
+// runStatus is state/migration.yaml plus whether its last real run belongs to
+// the current GitLab target and the current export. Both are true without one.
+type runStatus struct {
+	*state.Migration
+	SameTarget bool
+	SameExport bool
+}
+
 func (s *Server) handleStatus(w http.ResponseWriter, r *http.Request) {
 	dir := ResolveProject(s.Root, r.URL.Query().Get("project"))
 	run, err := state.Load(filepath.Join(dir, "state", "migration.yaml"))
@@ -109,7 +118,19 @@ func (s *Server) handleStatus(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, err.Error(), http.StatusInternalServerError)
 		return
 	}
-	writeJSON(w, run)
+	status := runStatus{Migration: run, SameTarget: true, SameExport: true}
+	if last := run.LastExecuteRun(); last != nil {
+		status.SameExport = last.RanWith(state.ExportStartedAt(dir))
+		if cfg, err := config.LoadProject(dir); err == nil {
+			result, current := currentPreflight(&cfg)
+			target := state.Target{URL: cfg.GitLab.BaseURL, ID: cfg.GitLab.ProjectID, Path: cfg.GitLab.Project}
+			if current {
+				target.Key = result.Target
+			}
+			status.SameTarget = last.RanOn(target)
+		}
+	}
+	writeJSON(w, status)
 }
 
 func (s *Server) handleReport(rel string) func(w http.ResponseWriter, r *http.Request) {

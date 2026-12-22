@@ -38,6 +38,20 @@ func SaveExport(projectDir string, e Export) error {
 	return os.Rename(path+".tmp", path)
 }
 
+// ExportStartedAt identifies the last export by its start time. It is nil when
+// no export was recorded or the record cannot be read.
+func ExportStartedAt(projectDir string) *time.Time {
+	data, err := os.ReadFile(exportPath(projectDir))
+	if err != nil {
+		return nil
+	}
+	var e Export
+	if yaml.Unmarshal(data, &e) != nil || e.StartedAt.IsZero() {
+		return nil
+	}
+	return &e.StartedAt
+}
+
 // ExportProblem says why the last export is incomplete, or "" when it finished
 // or was made before exports were recorded.
 func ExportProblem(projectDir string) string {

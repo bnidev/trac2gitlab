@@ -30,6 +30,8 @@ type PreflightResult struct {
 	Warnings []string `json:"warnings"`
 	// Settings fingerprints the connection this verdict was made for.
 	Settings string `json:"settings"`
+	// Target is the key of the GitLab project it checked, "" when not reached.
+	Target string `json:"target,omitempty"`
 	// StartedAt is when the checks began. Older reports do not have it.
 	StartedAt time.Time `json:"startedAt"`
 }
@@ -146,6 +148,7 @@ func toResult(r *preflight.Report) PreflightResult {
 		Checks:   checks,
 		Errors:   r.Errors,
 		Warnings: r.Warnings,
+		Target:   r.Target,
 	}
 }
 

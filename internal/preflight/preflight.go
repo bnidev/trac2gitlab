@@ -16,12 +16,14 @@ import (
 )
 
 type Report struct {
-	Verdict      string
-	TracOK       bool
-	GitLabOK     bool
-	TimestampOK  bool
-	Blocked      bool
-	Role         string
+	Verdict     string
+	TracOK      bool
+	GitLabOK    bool
+	TimestampOK bool
+	Blocked     bool
+	Role        string
+	// Target is the importer.TargetKey of the GitLab project, "" when not reached.
+	Target       string
 	TargetIssues int
 	// TargetConflict says what in the target a run would overwrite.
 	TargetConflict string
@@ -95,6 +97,7 @@ func Run(cfg *config.Config) *Report {
 			report.fail("GitLab project: %v", err)
 		} else {
 			report.GitLabOK = true
+			report.Target = importer.TargetKey(project)
 			resolver = identity.NewResolver(client, project.ID)
 			emailsEnabled = project.EmailsEnabled
 			checkGitLabRole(report, client, project.ID)

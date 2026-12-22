@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"strings"
 	"time"
 
 	"gopkg.in/yaml.v3"
@@ -26,12 +27,24 @@ type Phase struct {
 	Errors    []string `yaml:"errors,omitempty"`
 }
 
+// Target is the GitLab project a run writes to.
+type Target struct {
+	Key  string `yaml:"key"` // importer.TargetKey: survives a rename or a move to https
+	URL  string `yaml:"url"` // GitLab base URL
+	ID   int    `yaml:"id"`
+	Path string `yaml:"path"`
+}
+
 type Migration struct {
 	Status     string            `yaml:"status"`
 	DryRun     bool              `yaml:"dry_run"`
 	StartedAt  time.Time         `yaml:"started_at"`
 	FinishedAt *time.Time        `yaml:"finished_at,omitempty"`
 	Phases     map[string]*Phase `yaml:"phases,omitempty"`
+	// Target and ExportStartedAt say where a real run wrote and which export it
+	// imported. Dry-runs and runs from older versions have neither.
+	Target          *Target    `yaml:"target,omitempty" json:",omitempty"`
+	ExportStartedAt *time.Time `yaml:"export_started_at,omitempty" json:",omitempty"`
 	// LastExecute keeps the last real run while the fields above hold a newer
 	// dry-run, so a preview never hides what was written to GitLab. It is nil
 	// when the fields above are the last real run themselves.
@@ -57,6 +70,38 @@ func (m *Migration) LastExecuteRun() *Migration {
 		return nil
 	}
 	return m
+}
+
+// RanOn reports whether the run wrote to current. The key decides when current
+// has one, else the URL and the project's ID or path. A run from an older
+// version has no target and counts as current's, as its note and upload records do.
+func (m *Migration) RanOn(current Target) bool {
+	switch {
+	case m.Target == nil:
+		return true
+	case current.Key != "":
+		return current.Key == m.Target.Key
+	case current.URL != m.Target.URL:
+		return false
+	case current.ID > 0:
+		return current.ID == m.Target.ID
+	default:
+		return strings.EqualFold(current.Path, m.Target.Path)
+	}
+}
+
+// RanWith reports whether the run imported the export that started at current
+// (nil when no export was recorded). A run that did not record its export
+// counts unless the export started after the run finished.
+func (m *Migration) RanWith(current *time.Time) bool {
+	switch {
+	case current == nil:
+		return true
+	case m.ExportStartedAt != nil:
+		return m.ExportStartedAt.Equal(*current)
+	default:
+		return m.FinishedAt == nil || !current.After(*m.FinishedAt)
+	}
 }
 
 // Begin returns the record for a new run, started from the saved state.
