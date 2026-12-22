@@ -210,6 +210,11 @@ show up before the import, and one that a new mapping resolves is gone.
 - If a comment's text differs after a new export, a rerun changes the existing
   GitLab note. GitLab then shows that note as edited, and manual edits to it are
   lost.
+- Every Trac comment gets its own note, also when one author has several comments
+  with the same time or the same text. Older versions kept only one note for
+  comments of one author in the same second. A rerun adds the missing notes and
+  leaves the existing one as it is. `validate` reports `FAIL` and names each
+  comment without a note.
 - A rerun does not reopen or close an issue whose state was changed in GitLab
   after the last change in Trac. `validate` warns about the difference. Manual
   edits to the title and description are overwritten.
