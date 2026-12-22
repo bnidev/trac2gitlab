@@ -200,8 +200,8 @@ function stepState(c = app) {
   const real = c.status?.DryRun ? c.status.LastExecute : c.status;
   const realRan = Object.keys(real?.Phases || {}).length > 0;
   // It counts for the GitLab target it wrote to; done also needs the export it ran with.
-  const onTarget = realRan && c.status.SameTarget;
-  const current = onTarget && c.status.SameExport;
+  const onTarget = realRan && c.status.SameTarget !== false;
+  const current = onTarget && c.status.SameExport !== false;
   const executed = current && real.Status === "completed";
   const p = c.projects.find(x => x.name === c.project) || {};
   return {
