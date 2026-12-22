@@ -279,7 +279,7 @@ func (m *attachmentMapping) index() map[string]attachmentRecord {
 
 // resolveAttachmentRefs rewrites Trac's attachment references (attachment:file,
 // with or without quotes or a label, and [[Image(file, width)]]) to Markdown.
-// Code stays as it is. url returns the uploaded URL of an attachment by its name.
+// Code and escaped links stay as they are. url returns the uploaded URL of an attachment by its name.
 // References without an upload are left unchanged and returned, so the caller can
 // report them.
 func resolveAttachmentRefs(text string, url func(name string) (string, bool)) (string, []string) {
@@ -287,7 +287,7 @@ func resolveAttachmentRefs(text string, url func(name string) (string, bool)) (s
 		return text, nil
 	}
 	var kept []string
-	text = utils.OutsideCode(text, func(text string) string {
+	text = utils.OutsideEscapes(text, func(text string) string {
 		return reAttachmentRef.ReplaceAllStringFunc(text, func(m string) string {
 			sub := reAttachmentRef.FindStringSubmatch(m)
 			image, name, label, ref := sub[1], sub[2], sub[3]+sub[6], sub[4]+sub[5]+sub[7]

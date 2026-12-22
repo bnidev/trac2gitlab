@@ -108,6 +108,11 @@ show up before the import, and one that a new mapping resolves is gone.
 - A rerun adds missing attachment links to comments that an older version
   imported. GitLab then marks these comments as edited. A comment that somebody
   changed in GitLab stays as it is.
+- A link or macro that is escaped with `!` in Trac, such as `![[Page]]` or
+  `![wiki:Page label]`, stays text. The `!` stays too. Where GitLab would make a
+  link on its own, the text gets a backslash that GitLab does not show, for
+  example `!\#1`. An export made by an older version holds broken images
+  instead: run the export again, then the import.
 - Other macros with arguments, such as `[[TitleIndex(Parent/)]]`, are kept as
   they are. A macro without them, such as `[[TitleIndex]]`, becomes a page link.
   Trac's built-in macros of that kind get a warning; one from a plugin cannot be
