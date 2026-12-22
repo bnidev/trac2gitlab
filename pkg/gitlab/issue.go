@@ -12,7 +12,12 @@ type Issue = gitlab_client.Issue
 // IssueAssignee is a user an issue is assigned to.
 type IssueAssignee = gitlab_client.IssueAssignee
 
-// GetIssue retrieves a specific issue by its ID from the specified project.
+// ErrNotFound means GitLab answered 404. Any other error says nothing about
+// whether the object exists.
+var ErrNotFound = gitlab_client.ErrNotFound
+
+// GetIssue retrieves a specific issue by its ID from the specified project. The
+// error wraps ErrNotFound when GitLab has no such issue.
 func (c *Client) GetIssue(projectID any, issueID int64) (*Issue, error) {
 	issue, _, err := c.git.Issues.GetIssue(projectID, issueID)
 	if err != nil {
