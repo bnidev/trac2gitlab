@@ -145,7 +145,9 @@ func (r *Refs) Rewrite(text string) string {
 		return text
 	}
 	return utils.EscapeLinks(utils.OutsideEscapes(text, func(s string) string {
-		return r.rewriteText(r.rewriteTickets(s, true))
+		return r.withoutBrokenLinks(s, func(s string) string {
+			return r.rewriteText(r.rewriteTickets(s, true))
+		})
 	}))
 }
 
@@ -160,17 +162,18 @@ func (r *Refs) RewriteTitle(text string) string {
 	})
 }
 
-// RewriteTickets rewrites only the ticket and comment references of text.
+// RewriteTickets rewrites only the ticket and comment references of text, and
+// the broken links of an older export.
 func (r *Refs) RewriteTickets(text string) string {
 	if r == nil || !r.enabled || text == "" {
 		return text
 	}
-	return utils.EscapeLinks(utils.OutsideEscapes(text, func(s string) string { return r.rewriteTickets(s, true) }))
+	return utils.EscapeLinks(utils.OutsideEscapes(text, func(s string) string {
+		return r.withoutBrokenLinks(s, func(s string) string { return r.rewriteTickets(s, true) })
+	}))
 }
 
 var (
-	// [label](ticket:N.md) is what the export makes of [[ticket:N|label]].
-	ticketMdLinkRe = regexp.MustCompile(`(?i)\[([^\]\n]+)\]\(((?:comment:(\d+):)?ticket:#?(\d+))\.md\)`)
 	// Link targets, URLs and macros the export kept are never rewritten.
 	ticketSkipRe    = regexp.MustCompile(`(?i)\]\([^)\n]*\)|https?://[^\s<>"]+|\[\[[^\]\n]*\]\]`)
 	ticketBracketRe = regexp.MustCompile(`(?i)\[(?:comment:(\d+):)?ticket:#?(\d+)(?:[ \t]+([^\]\n]+))?\]`)
@@ -179,7 +182,7 @@ var (
 	ticketPlainRe    = regexp.MustCompile(`(?i)(\A|[^\w:/!])(?:comment:(\d+):)?ticket:#?(\d+)(\w|:\S|[-,]\d)?`)
 	ticketRawRe      = regexp.MustCompile(`(\A|[^A-Za-z0-9_/&#])#(\d+)\b`)
 	ticketKeptRe     = regexp.MustCompile("\x00T(\\d+)\x00")
-	changesetBracket = regexp.MustCompile(`(?i)\[changeset:([0-9a-f]{6,40})\]`)
+	changesetBracket = regexp.MustCompile(`(?i)\[changeset:([0-9a-f]{6,40})(?:[ \t]+([^\]\n]+))?\]`)
 	changesetRe      = regexp.MustCompile(`(?i)\bchangeset:([0-9a-f]{6,40})\b`)
 	bracketHashRe    = regexp.MustCompile(`\[([0-9a-f]{6,40})\]`)
 	changesetMarker  = regexp.MustCompile("\x00C(\\d+)\x00")
@@ -236,14 +239,6 @@ func (r *Refs) rewriteTickets(text string, links bool) string {
 		return keep(fmt.Sprintf("[%s](%s/%s/-/issues/%d)", ref, r.baseURL, r.projectPath, iid))
 	}
 
-	text = ticketMdLinkRe.ReplaceAllStringFunc(text, func(m string) string {
-		sub := ticketMdLinkRe.FindStringSubmatch(m)
-		label := sub[1]
-		if label == sub[2] { // [[ticket:N]], without a label of its own
-			label = ""
-		}
-		return rewrite(m, sub[3], sub[4], label)
-	})
 	text = ticketSkipRe.ReplaceAllStringFunc(text, keep)
 	text = ticketBracketRe.ReplaceAllStringFunc(text, func(m string) string {
 		sub := ticketBracketRe.FindStringSubmatch(m)
@@ -283,8 +278,9 @@ func (r *Refs) rewriteText(text string) string {
 		return fmt.Sprintf("\x00C%d\x00", len(links)-1)
 	}
 	text = changesetBracket.ReplaceAllStringFunc(text, func(m string) string {
-		ref := changesetBracket.FindStringSubmatch(m)[1]
-		if link, ok := r.changesetLink(ref); ok {
+		sub := changesetBracket.FindStringSubmatch(m)
+		ref := sub[1]
+		if link, ok := r.changesetLink(ref, strings.TrimSpace(sub[2])); ok {
 			return protect(link)
 		}
 		r.noteUnresolved(ref)
@@ -292,7 +288,7 @@ func (r *Refs) rewriteText(text string) string {
 	})
 	text = changesetRe.ReplaceAllStringFunc(text, func(m string) string {
 		ref := changesetRe.FindStringSubmatch(m)[1]
-		if link, ok := r.changesetLink(ref); ok {
+		if link, ok := r.changesetLink(ref, ""); ok {
 			return protect(link)
 		}
 		r.noteUnresolved(ref)
@@ -300,7 +296,7 @@ func (r *Refs) rewriteText(text string) string {
 	})
 	text = bracketHashRe.ReplaceAllStringFunc(text, func(m string) string {
 		ref := bracketHashRe.FindStringSubmatch(m)[1]
-		if link, ok := r.changesetLink(ref); ok {
+		if link, ok := r.changesetLink(ref, ""); ok {
 			return protect(link)
 		}
 		return m
@@ -476,17 +472,22 @@ func (r *Refs) ticketIID(id string) (int64, bool) {
 	return iid, ok
 }
 
-func (r *Refs) changesetLink(ref string) (string, bool) {
+// changesetLink returns a link to the commit of a changeset. The label is the
+// short hash if there is none.
+func (r *Refs) changesetLink(ref, label string) (string, bool) {
 	sha, ok := r.resolveChangeset(ref)
 	if !ok {
 		return "", false
 	}
-	label := ref
-	if len(label) > 8 {
-		label = label[:8]
-	}
+	short := ref[:min(len(ref), 8)]
 	if r.baseURL == "" || r.projectPath == "" {
-		return label, true
+		if label != "" {
+			return fmt.Sprintf("%s (%s)", label, short), true
+		}
+		return short, true
+	}
+	if label == "" {
+		label = short
 	}
 	return fmt.Sprintf("[%s](%s/%s/-/commit/%s)", label, r.baseURL, r.projectPath, sha), true
 }

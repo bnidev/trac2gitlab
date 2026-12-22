@@ -166,3 +166,36 @@ func TestUnrecordedCommentWithAttachments(t *testing.T) {
 		})
 	}
 }
+
+// An older version imported links to Trac objects as broken links. A rerun
+// changes them to text, and still adds the attachment links.
+func TestBrokenLinksInCommentOnRerun(t *testing.T) {
+	const old = "[x](source:trunk/x.md) [gone](ticket:9.md) [the file](attachment:a.png.md)"
+	fake := &fakeTarget{milestoneState: "active"}
+	client, cfg := targetFixture(t, fake.mux())
+	cfg.References.Enabled = true
+	cfg.ImportOptions.ImportAttachments = true
+	writeKeptTicket(t, cfg, "", old)
+	run := func() {
+		t.Helper()
+		if _, err := ImportIssues(client, cfg); err != nil {
+			t.Fatal(err)
+		}
+		if res, err := ImportNotes(client, cfg); err != nil || res.Failed != 0 {
+			t.Fatalf("%+v, %v", res, err)
+		}
+	}
+	run()
+	want := fake.notes[0].Body
+	if !strings.HasPrefix(want, `[source:trunk/x x] [ticket:9 gone] [attachment:a.png the file]`) {
+		t.Fatalf("note = %q", want)
+	}
+	fake.notes[0].Body = old + annFooter
+	cfg.DryRun = true
+	run()
+	wantNote(t, fake, old+annFooter, 0)
+	cfg.DryRun = false
+	run()
+	run()
+	wantNote(t, fake, want, 1)
+}

@@ -63,6 +63,8 @@
   `ticket:12`, `changeset:1a2b3c4d5e6f` and `wiki:Page` that stay as text are
   listed with the conversion warnings. So are links to a wiki page that is not
   imported: they stay in the form of the export, such as `[label](Page.md)`.
+- Links in double brackets with a label, such as `[[ticket:12|label]]` and
+  `[[changeset:1a2b3c4d5e6f|label]]`, work like the forms in single brackets.
 
 ## Markup conversion
 
@@ -113,6 +115,14 @@ show up before the import, and one that a new mapping resolves is gone.
   link on its own, the text gets a backslash that GitLab does not show, for
   example `!\#1`. An export made by an older version holds broken images
   instead: run the export again, then the import.
+- `[[http://example.org|label]]` and `[[mailto:a@b.c|label]]` keep their target.
+  Links to other Trac objects, such as `[[source:trunk/x|label]]`,
+  `[[milestone:1.0]]`, `[[report:1]]` or `[[query:status=new]]`, become text with
+  a warning: `[source:trunk/x label]`. So do links with an unknown prefix, unless
+  a wiki page has that name.
+- Exports of older versions added `.md` to these links. The import repairs links
+  to Trac objects. It cannot repair every URL: `http://example.org.md` could be
+  right. Run the export again to fix those.
 - Other macros with arguments, such as `[[TitleIndex(Parent/)]]`, are kept as
   they are. A macro without them, such as `[[TitleIndex]]`, becomes a page link.
   Trac's built-in macros of that kind get a warning; one from a plugin cannot be
