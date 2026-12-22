@@ -713,7 +713,13 @@ async function loadUsers() {
     else if (un) setBanner($("usersVerdict"), "warn", un + " of " + app.users.users.length + " authors unresolved", "Type their GitLab usernames in the table and press Validate, or leave a field empty to keep the “Originally by” footer.");
     else setBanner($("usersVerdict"), "ok", "All " + app.users.users.length + " authors mapped", "Press Validate to confirm they exist in GitLab.");
   }
+  // The table can reload while someone types in it, when an export ends. Their
+  // text is in the draft; put the caret back too.
+  const el = document.activeElement, key = el?.dataset?.user;
+  const caret = key === undefined ? null : [el.selectionStart, el.selectionEnd];
   renderUsers();
+  const input = caret && document.querySelector('#users [data-user="' + CSS.escape(key) + '"]');
+  if (input) { input.focus({preventScroll: true}); input.setSelectionRange(...caret); }
 }
 
 async function runDiscover() {
@@ -923,6 +929,8 @@ async function pollJob() {
   renderJob();
   if (!app.job || app.job.exists === false || app.job.status !== "running") {
     await refreshStatus();
+    // The mapping, for the count of new authors. Unsaved edits stay.
+    if (app.job?.kind === "export") await loadUsers().catch(() => {});
     if (app.job?.kind === "export" && app.job.status === "completed") {
       await refreshWiki().catch(() => {});
       await loadExportCounts();
