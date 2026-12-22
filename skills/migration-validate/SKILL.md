@@ -31,8 +31,8 @@ Read-only against both systems.
 
    Notes and attachments are matched through `data/trac-notes.json` and
    `data/trac-attachments.json`; if those mapping files are missing the `Found`
-   counts read 0. Wiki pages excluded by `export_options.wiki_exclude*` are not
-   counted, and neither are their attachments.
+   counts read 0. Expected wiki counts respect `export_options.wiki_exclude*`,
+   and attachments of excluded pages are not counted at all.
 
    Then list errors and warnings.
 
