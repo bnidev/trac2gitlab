@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"net/http"
 	"path/filepath"
+	"strconv"
 	"strings"
 	"testing"
 	"time"
@@ -21,7 +22,7 @@ type fakeNote struct {
 // GitLab, it refuses to put an issue into a closed milestone.
 type fakeTarget struct {
 	notes          []fakeNote
-	loseAnswer     bool // store the next note, then drop the answer
+	loseAnswer     bool // store the next note or change to one, then drop the answer
 	milestoneState string
 	issue          map[string]any
 	uploads        int
@@ -146,10 +147,21 @@ func (f *fakeTarget) mux() *http.ServeMux {
 		}
 		reply(w, note)
 	})
-	mux.HandleFunc("PUT /api/v4/projects/1/issues/1/notes/1", func(w http.ResponseWriter, r *http.Request) {
-		_ = json.NewDecoder(r.Body).Decode(&f.notes[0])
+	mux.HandleFunc("PUT /api/v4/projects/1/issues/1/notes/{id}", func(w http.ResponseWriter, r *http.Request) {
+		id, _ := strconv.Atoi(r.PathValue("id"))
+		if id < 1 || id > len(f.notes) {
+			http.NotFound(w, r)
+			return
+		}
+		note := &f.notes[id-1]
+		_ = json.NewDecoder(r.Body).Decode(note)
 		f.notePuts++
-		reply(w, f.notes[0])
+		if f.loseAnswer {
+			f.loseAnswer = false
+			http.Error(w, "gone", http.StatusBadRequest)
+			return
+		}
+		reply(w, note)
 	})
 	return mux
 }

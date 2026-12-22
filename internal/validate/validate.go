@@ -330,6 +330,17 @@ func checkNotes(report *Report, client *gitlab.Client, cfg *config.Config, proje
 	}
 	report.Notes.Expected = countComments(tickets)
 	report.Notes.Found = len(noteMap.Notes)
+	if cfg.ImportOptions.ImportNotes {
+		missing, err := importer.CommentsWithoutNote(cfg, target, tickets)
+		if err != nil {
+			report.fail("read note mapping: %v", err)
+			return
+		}
+		for _, comment := range missing {
+			report.Notes.Failed++
+			report.fail("%s has no note; rerun the import", comment)
+		}
+	}
 
 	for _, record := range noteMap.Notes {
 		notes, err := client.ListIssueNotes(projectID, record.TicketID)
@@ -529,6 +540,13 @@ func loadNoteMap(cfg *config.Config, target string) (*noteMap, error) {
 		return nil, err
 	}
 	mapping.Notes, _ = importer.SplitByTarget(mapping.Notes, target, func(r noteRecord) string { return r.Target })
+	// Older versions could record one note for two comments.
+	seen := map[int64]bool{}
+	mapping.Notes = slices.DeleteFunc(mapping.Notes, func(r noteRecord) bool {
+		repeated := seen[r.NoteID]
+		seen[r.NoteID] = true
+		return repeated
+	})
 	return &mapping, nil
 }
 

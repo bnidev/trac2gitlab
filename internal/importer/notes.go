@@ -38,6 +38,9 @@ type noteRecord struct {
 	AuthorID  int64     `json:"author_id,omitempty"`
 	CreatedAt time.Time `json:"created_at"`
 	Target    string    `json:"target,omitempty"`
+	// Number is the Trac comment number. Older versions did not record it, and
+	// some comments have none.
+	Number string `json:"number,omitempty"`
 }
 
 type noteMapping struct {
@@ -50,7 +53,13 @@ func (m *noteMapping) forTarget(target string) {
 	m.Notes, m.others = SplitByTarget(m.Notes, target, func(r noteRecord) string { return r.Target })
 	// Older versions recorded comments GitLab had swallowed as a command, without
 	// a note ID. They were never stored, so import them again.
-	m.Notes = slices.DeleteFunc(m.Notes, func(r noteRecord) bool { return r.NoteID == 0 })
+	// They could also record one note for two comments, of which it holds one.
+	seen := map[int64]bool{0: true}
+	m.Notes = slices.DeleteFunc(m.Notes, func(r noteRecord) bool {
+		repeated := seen[r.NoteID]
+		seen[r.NoteID] = true
+		return repeated
+	})
 }
 
 func ImportNotes(client *gitlab.Client, cfg *config.Config) (Result, error) {
@@ -83,9 +92,10 @@ func ImportNotes(client *gitlab.Client, cfg *config.Config) (Result, error) {
 	}
 	target := TargetKey(project)
 	noteMap.forTarget(target)
-	existing := make(map[string]int, len(noteMap.Notes)) // index in noteMap.Notes by key
-	for i, record := range noteMap.Notes {
-		existing[record.Key] = i
+	byTicket := noteMap.byTicket()
+	recorded := make(map[int64]bool, len(noteMap.Notes)) // note IDs
+	for _, record := range noteMap.Notes {
+		recorded[record.NoteID] = true
 	}
 
 	uploads, err := loadTicketUploads(client, cfg, project.ID, target)
@@ -133,6 +143,7 @@ func ImportNotes(client *gitlab.Client, cfg *config.Config) (Result, error) {
 	for _, ticket := range parsed {
 		attachmentURL := ticketAttachmentURL(ticket.ID, uploads.index)
 		stored := storedNotes{client: client, projectID: project.ID, issueIID: ticket.ID, loaded: !hasNotes[ticket.ID], attachmentURL: attachmentURL}
+		records := noteMap.recordsOf(ticket.ID, ticket.Comments, byTicket[ticket.ID])
 		for i, comment := range ticket.Comments {
 			if comment.Time.IsZero() {
 				continue
@@ -145,7 +156,8 @@ func ImportNotes(client *gitlab.Client, cfg *config.Config) (Result, error) {
 			done++
 
 			key := noteKey(ticket.ID, comment.Time, comment.Author, body)
-			index, imported := existing[key]
+			index, known := records[i]
+			imported := known && noteMap.Notes[index].Key == key
 			// An imported comment needs its author only when it has a footer that
 			// may be wrong: the author is mapped now, or the lookup failed before.
 			authorID := int64(0)
@@ -188,7 +200,11 @@ func ImportNotes(client *gitlab.Client, cfg *config.Config) (Result, error) {
 				continue
 			}
 			if cfg.DryRun {
-				slog.Info("dry-run: would create note", "ticket", ticket.ID, "index", i)
+				action := "create"
+				if known {
+					action = "update"
+				}
+				slog.Info("dry-run: would "+action+" note", "ticket", ticket.ID, "index", i)
 				result.Completed++
 				continue
 			}
@@ -202,15 +218,14 @@ func ImportNotes(client *gitlab.Client, cfg *config.Config) (Result, error) {
 
 			// Imported before with other text, for example converted by an older
 			// version: change that note instead of adding a second one.
-			if index := noteMap.sameComment(ticket.ID, comment.Time, comment.Author); index >= 0 {
+			if known {
 				record := &noteMap.Notes[index]
 				if err := client.UpdateIssueNote(project.ID, ticket.ID, record.NoteID, body); err != nil {
 					result.fail(err)
 					slog.Error("Failed to update note", "ticket", ticket.ID, "index", i, "errorMsg", err)
 					continue
 				}
-				record.Key, record.AuthorID = key, authorID
-				existing[key] = index
+				record.Key, record.AuthorID, record.Number = key, authorID, commentNumber(comment)
 				if err := saveNoteMapping(notesPath, noteMap); err != nil {
 					result.fail(err)
 					return result, err
@@ -221,7 +236,7 @@ func ImportNotes(client *gitlab.Client, cfg *config.Config) (Result, error) {
 
 			// A run that died, or lost GitLab's answer, can leave a note that was
 			// never recorded. Take it over instead of creating it again.
-			noteID, err := stored.find(comment.Time, plain, plain+footer)
+			noteID, err := stored.find(comment.Time, recorded, plain, plain+footer)
 			if err != nil {
 				result.fail(err)
 				slog.Error("Failed to look up notes", "ticket", ticket.ID, "errorMsg", err)
@@ -255,8 +270,9 @@ func ImportNotes(client *gitlab.Client, cfg *config.Config) (Result, error) {
 				AuthorID:  authorID,
 				CreatedAt: comment.Time,
 				Target:    target,
+				Number:    commentNumber(comment),
 			})
-			existing[key] = len(noteMap.Notes) - 1
+			recorded[noteID] = true
 			if err := saveNoteMapping(notesPath, noteMap); err != nil {
 				result.fail(err)
 				return result, err
@@ -269,13 +285,88 @@ func ImportNotes(client *gitlab.Client, cfg *config.Config) (Result, error) {
 	return result, nil
 }
 
-// sameComment returns the index of the record of a comment whose text has
-// changed since it was imported, or -1. Ticket, time and author identify a
-// comment in Trac.
-func (m *noteMapping) sameComment(ticketID int64, at time.Time, author string) int {
-	return slices.IndexFunc(m.Notes, func(r noteRecord) bool {
-		return r.TicketID == ticketID && r.CreatedAt.Equal(at) && r.Author == author
-	})
+// byTicket returns the indexes of the records of each ticket.
+func (m *noteMapping) byTicket() map[int64][]int {
+	indexes := make(map[int64][]int)
+	for i, record := range m.Notes {
+		indexes[record.TicketID] = append(indexes[record.TicketID], i)
+	}
+	return indexes
+}
+
+// recordsOf finds the record of each imported comment of a ticket, also when
+// its text has changed since. candidates are the indexes of the ticket's
+// records. The result maps indexes in comments to indexes in m.Notes; no record
+// is used twice.
+//
+// Trac reports times to the second, so ticket, time and author can be the same
+// for several comments, even with the same text. The comment number tells them
+// apart, but attachment descriptions and old comments have none, and Trac does
+// not guarantee that it is unique. So the surest matches choose first.
+func (m *noteMapping) recordsOf(ticketID int64, comments []trac.ChangeLogEntry, candidates []int) map[int]int {
+	found := make(map[int]int, len(candidates))
+	used := make(map[int]bool, len(candidates))
+	for _, matches := range []func(r noteRecord, key, number string) bool{
+		func(r noteRecord, key, number string) bool { return r.Key == key && r.Number == number },
+		func(r noteRecord, _, number string) bool { return r.Number == number && number != "" },
+		func(r noteRecord, key, _ string) bool { return r.Key == key },
+		func(r noteRecord, _, _ string) bool { return r.Number == "" },
+	} {
+		for i, comment := range comments {
+			if len(used) == len(candidates) {
+				return found
+			}
+			body, ok := CommentBody(comment)
+			if _, done := found[i]; done || !ok || comment.Time.IsZero() {
+				continue
+			}
+			key, number := noteKey(ticketID, comment.Time, comment.Author, body), commentNumber(comment)
+			for _, index := range candidates {
+				r := m.Notes[index]
+				if !used[index] && r.CreatedAt.Equal(comment.Time) && r.Author == comment.Author && matches(r, key, number) {
+					found[i], used[index] = index, true
+					break
+				}
+			}
+		}
+	}
+	return found
+}
+
+// CommentsWithoutNote describes the comments the import has not recorded a note
+// for in the target project.
+func CommentsWithoutNote(cfg *config.Config, target string, tickets []IssueRaw) ([]string, error) {
+	noteMap, err := loadNoteMapping(filepath.Join(cfg.ExportOptions.ExportDir, "trac-notes.json"))
+	if err != nil {
+		return nil, err
+	}
+	noteMap.forTarget(target)
+	byTicket := noteMap.byTicket()
+	var missing []string
+	for _, ticket := range tickets {
+		id := int64(ticket.ID)
+		records := noteMap.recordsOf(id, ticket.Comments, byTicket[id])
+		for i, comment := range ticket.Comments {
+			_, ok := CommentBody(comment)
+			if _, found := records[i]; found || !ok || comment.Time.IsZero() {
+				continue
+			}
+			name := "comment"
+			if number := commentNumber(comment); number != "" {
+				name += " " + number
+			}
+			missing = append(missing, fmt.Sprintf("%s by %s at %s on issue #%d", name, comment.Author, comment.Time.UTC().Format(time.RFC3339), id))
+		}
+	}
+	return missing, nil
+}
+
+// commentNumber returns the Trac number of a comment, or "".
+func commentNumber(c trac.ChangeLogEntry) string {
+	if c.OldValue == nil {
+		return ""
+	}
+	return trac.CommentNumber(strings.TrimSpace(*c.OldValue))
 }
 
 // storedNotes reads an issue's notes from GitLab once, when first needed.
@@ -345,13 +436,14 @@ func (s *storedNotes) refresh(refs *references.Refs, noteID int64, body, wrongFo
 }
 
 // find returns the ID of a note with that time and one of the texts, or 0. Its
-// attachment references may still be text.
-func (s *storedNotes) find(at time.Time, bodies ...string) (int64, error) {
+// attachment references may still be text. A recorded note belongs to another
+// comment.
+func (s *storedNotes) find(at time.Time, recorded map[int64]bool, bodies ...string) (int64, error) {
 	if err := s.load(); err != nil {
 		return 0, err
 	}
 	for _, note := range s.notes {
-		if note.System || note.CreatedAt == nil || note.CreatedAt.Sub(at).Abs() >= time.Second {
+		if note.System || recorded[note.ID] || note.CreatedAt == nil || note.CreatedAt.Sub(at).Abs() >= time.Second {
 			continue
 		}
 		text, _ := resolveAttachmentRefs(note.Body, s.attachmentURL)
