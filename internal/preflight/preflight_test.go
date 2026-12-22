@@ -3,6 +3,8 @@ package preflight
 import (
 	"net/http"
 	"net/http/httptest"
+	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 
@@ -34,7 +36,7 @@ func TestEvaluate(t *testing.T) {
 		t.Fatalf("warning verdict = %s", r.Verdict)
 	}
 
-	r.fail("e")
+	r.fail(CheckTrac, "e")
 	r.evaluate()
 	if r.Verdict != "NOT READY" {
 		t.Fatalf("error verdict = %s", r.Verdict)
@@ -149,8 +151,8 @@ func TestCheckGitLabUsers(t *testing.T) {
 					t.Errorf("detail %q must not mention %q", detail, not)
 				}
 			}
-			if len(report.Errors) > 0 || report.Verdict != "READY WITH WARNINGS" {
-				t.Errorf("must warn, not block: verdict %s, errors %v", report.Verdict, report.Errors)
+			if len(report.Failures) > 0 || report.Verdict != "READY WITH WARNINGS" {
+				t.Errorf("must warn, not block: verdict %s, errors %v", report.Verdict, report.Errors())
 			}
 			md := report.Markdown("proj")
 			if !strings.Contains(md, detail) || !strings.Contains(md, tc.wantRow) {
@@ -203,5 +205,24 @@ func TestCheckOwnerEmails(t *testing.T) {
 				t.Fatalf("warnings %q, want %q", got, tc.want)
 			}
 		})
+	}
+}
+
+// The command line names the command that writes the missing mapping.
+func TestMissingMappingNamesTheCommand(t *testing.T) {
+	srv := httptest.NewServer(http.NotFoundHandler())
+	t.Cleanup(srv.Close)
+	dir := t.TempDir()
+	cfg := &config.Config{ProjectDir: dir}
+	cfg.Trac.BaseURL, cfg.GitLab.BaseURL, cfg.GitLab.APIPath, cfg.GitLab.Project = srv.URL, srv.URL, "/api/v4", "g/p"
+	cfg.ImportOptions.UsersFile = filepath.Join(dir, "mappings", "users.yaml")
+
+	report := Run(cfg)
+	want := "Identities: mappings/users.yaml is missing; run: trac2gitlab discover --project-dir " + dir + " --write-users mappings/users.yaml"
+	if !slices.Contains(report.Errors(), want) || !strings.Contains(report.Markdown("proj"), "- ✗ "+want+"\n") {
+		t.Errorf("errors %q lack %q", report.Errors(), want)
+	}
+	if report.Verdict != "NOT READY" {
+		t.Errorf("verdict %s", report.Verdict)
 	}
 }

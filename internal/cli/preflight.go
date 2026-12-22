@@ -33,7 +33,7 @@ func preflightCmd(ctx *app.AppContext) *cobra.Command {
 			fmt.Printf("  Target issues:    %d\n", report.TargetIssues)
 			fmt.Printf("  Unresolved users: %d\n", report.Unresolved)
 			fmt.Printf("  report:           %s\n", path)
-			for _, e := range report.Errors {
+			for _, e := range report.Errors() {
 				fmt.Printf("  ✗ %s\n", e)
 			}
 			for _, w := range report.Warnings {

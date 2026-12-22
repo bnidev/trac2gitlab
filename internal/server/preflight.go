@@ -7,6 +7,7 @@ import (
 	"net/http"
 	"os"
 	"path/filepath"
+	"slices"
 	"strconv"
 	"strings"
 	"time"
@@ -28,6 +29,8 @@ type PreflightResult struct {
 	Checks   []Check  `json:"checks"`
 	Errors   []string `json:"errors"`
 	Warnings []string `json:"warnings"`
+	// Failures are the errors as shown in the rows. Older reports do not have it.
+	Failures []preflight.Notice `json:"failures"`
 	// Settings fingerprints the connection this verdict was made for.
 	Settings string `json:"settings"`
 	// Target is the key of the GitLab project it checked, "" when not reached.
@@ -83,6 +86,9 @@ func (s *Server) handlePreflightReport(w http.ResponseWriter, r *http.Request) {
 	}
 	verdict, checks := outdated, []Check(nil)
 	if result, ok := currentPreflight(&cfg); ok && result.Verdict == parseVerdict(string(raw)) {
+		if result.Failures == nil {
+			result.Checks = failRows(result.Checks, olderFailures(&cfg, result.Errors))
+		}
 		verdict, checks = result.Verdict, result.Checks
 	}
 	writeJSON(w, map[string]any{"exists": true, "path": rel, "verdict": verdict, "checks": checks, "raw": string(raw)})
@@ -127,29 +133,97 @@ func toResult(r *preflight.Report) PreflightResult {
 		return "fail"
 	}
 	checks := []Check{
-		{Name: "Trac XML-RPC", Detail: "expected methods + plugin version", State: pass(r.TracOK)},
-		{Name: "GitLab project", Detail: "project resolves, role " + roleOrUnknown(r.Role), State: pass(r.GitLabOK)},
-		{Name: "Historical timestamps", Detail: timestampDetail(r), State: pass(r.TimestampOK)},
-		{Name: "Target state", Detail: itoa(r.TargetIssues) + " existing issues", State: warnIf(r.TargetIssues > 0, "pass")},
-		{Name: "Identities", Detail: itoa(r.Unresolved) + " unresolved in users.yaml", State: warnIf(r.Unresolved > 0, "pass")},
-	}
-	if r.TargetConflict != "" {
-		checks[3].State, checks[3].Detail = "fail", r.TargetConflict
+		{Name: preflight.CheckTrac, Detail: "expected methods + plugin version", State: pass(r.TracOK)},
+		{Name: preflight.CheckGitLab, Detail: "project resolves, role " + roleOrUnknown(r.Role), State: pass(r.GitLabOK)},
+		{Name: preflight.CheckTimestamps, Detail: timestampDetail(r), State: pass(r.TimestampOK)},
+		{Name: preflight.CheckTarget, Detail: itoa(r.TargetIssues) + " existing issues", State: warnIf(r.TargetIssues > 0, "pass")},
+		{Name: preflight.CheckIdentities, Detail: itoa(r.Unresolved) + " unresolved in users.yaml", State: warnIf(r.Unresolved > 0, "pass")},
 	}
 	for _, notice := range r.Notices {
 		checks = append(checks, Check{Name: notice.Name, Detail: notice.Detail, State: "warn"})
 	}
-	// A blocked role fails the timestamp check explicitly.
-	if r.Blocked {
-		checks[2].State = "fail"
+	failures := make([]preflight.Notice, 0, len(r.Failures))
+	for _, failure := range r.Failures {
+		if failure.Name == preflight.CheckIdentities && r.UsersMissing != "" {
+			failure.Detail = usersMissing(r.UsersMissing)
+		}
+		failures = append(failures, failure)
 	}
 	return PreflightResult{
 		Verdict:  r.Verdict,
-		Checks:   checks,
-		Errors:   r.Errors,
+		Checks:   failRows(checks, failures),
+		Errors:   r.Errors(),
 		Warnings: r.Warnings,
+		Failures: failures,
 		Target:   r.Target,
 	}
+}
+
+// failRows puts every failure in the row it names, or in a new one, so that no
+// verdict is without a reason in the table.
+func failRows(checks []Check, failures []preflight.Notice) []Check {
+	failed := map[string]string{}
+	for _, failure := range failures {
+		detail, again := failed[failure.Name]
+		if again {
+			detail += "; "
+		}
+		failed[failure.Name] = detail + failure.Detail
+		if !slices.ContainsFunc(checks, func(c Check) bool { return c.Name == failure.Name }) {
+			checks = append(checks, Check{Name: failure.Name})
+		}
+	}
+	_, noProject := failed[preflight.CheckGitLab]
+	for i, check := range checks {
+		if detail, ok := failed[check.Name]; ok {
+			checks[i].State, checks[i].Detail = "fail", detail
+		} else if noProject && check.Name == preflight.CheckTarget {
+			checks[i].State, checks[i].Detail = "warn", notChecked
+		} else if noProject && check.Name == preflight.CheckTimestamps {
+			checks[i].State, checks[i].Detail = "fail", notChecked
+		}
+	}
+	return checks
+}
+
+const notChecked = "not checked: no access to the GitLab project"
+
+// usersMissing is the wizard's text; the command line names the command.
+func usersMissing(path string) string {
+	return path + " is missing. Run Discover authors in the Identities step, then run preflight again"
+}
+
+// olderFailures finds the check of each error in a report that has only text.
+func olderFailures(cfg *config.Config, errs []string) []preflight.Notice {
+	var failures []preflight.Notice
+	for _, msg := range errs {
+		// The errors about content in the target had no prefix.
+		failure := preflight.Notice{Name: preflight.CheckTarget, Detail: msg}
+		for _, old := range []struct{ prefix, name string }{
+			{"create Trac client: ", preflight.CheckTrac},
+			{"Trac XML-RPC: ", preflight.CheckTrac},
+			{"create GitLab client: ", preflight.CheckGitLab},
+			{"GitLab project: ", preflight.CheckGitLab},
+			{"get current GitLab user: ", preflight.CheckTimestamps},
+			{"list project members: ", preflight.CheckTimestamps},
+			{"list target issues: ", preflight.CheckTarget},
+			{"identity mapping: ", preflight.CheckIdentities},
+		} {
+			if detail, ok := strings.CutPrefix(msg, old.prefix); ok {
+				failure = preflight.Notice{Name: old.name, Detail: detail}
+			}
+		}
+		switch {
+		case strings.HasPrefix(msg, "current role "):
+			failure.Name = preflight.CheckTimestamps
+		case failure.Name == preflight.CheckIdentities && strings.HasSuffix(msg, "no such file or directory"):
+			failure.Detail = usersMissing(preflight.UsersFile(cfg))
+		case failure.Name == preflight.CheckIdentities:
+			failure.Detail = preflight.UsersProblem(cfg, failure.Detail)
+		}
+		failures = append(failures, failure)
+	}
+	return failures
 }
 
 func roleOrUnknown(role string) string {
@@ -194,7 +268,7 @@ func timestampDetail(r *preflight.Report) string {
 	case r.TimestampOK:
 		return r.Role + ": can set historical timestamps"
 	case r.Role == "":
-		return "not checked: GitLab was not reached"
+		return notChecked
 	default:
 		return r.Role + ": Owner or Administrator required"
 	}
