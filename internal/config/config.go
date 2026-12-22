@@ -257,6 +257,9 @@ func applyEnv(cfg *Config, getenv func(string) string) {
 
 func normalize(cfg *Config, projectDir string) {
 	cfg.ProjectDir = projectDir
+	if cfg.GitLab.ProjectID > 0 && cfg.GitLab.Project == exampleProject {
+		cfg.GitLab.Project = ""
+	}
 	if cfg.Trac.RPCPath == "" {
 		cfg.Trac.RPCPath = "/xmlrpc"
 	}
@@ -382,6 +385,9 @@ func CheckConfigExists(projectDir string) bool {
 	return err == nil
 }
 
+// exampleProject is the project path that init writes. It names no real target.
+const exampleProject = "group/project"
+
 // DefaultConfig returns the default migration configuration.
 func DefaultConfig() Config {
 	return Config{
@@ -395,7 +401,7 @@ func DefaultConfig() Config {
 		GitLab: GitLabConfig{
 			BaseURL: "https://gitlab.com",
 			APIPath: "/api/v4",
-			Project: "group/project",
+			Project: exampleProject,
 		},
 		ExportOptions: ExportOptions{
 			IncludeWiki:          true,

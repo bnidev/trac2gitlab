@@ -1,9 +1,11 @@
 package gitlab
 
 import (
+	"errors"
 	"fmt"
 	"log/slog"
 
+	"github.com/bnidev/trac2gitlab/internal/config"
 	gitlab "gitlab.com/gitlab-org/api/client-go"
 )
 
@@ -26,6 +28,31 @@ func (c *Client) GetProject(id any) (*gitlab.Project, error) {
 		return nil, fmt.Errorf("failed to get project %v: %w", id, err)
 	}
 	return project, nil
+}
+
+// GetTargetProject retrieves the project the configuration names by path, ID or
+// both. When both are set they must name the same project, so that no command
+// checks one project while another writes to a different one.
+func (c *Client) GetTargetProject(cfg config.GitLabConfig) (*gitlab.Project, error) {
+	if cfg.ProjectID <= 0 && cfg.Project == "" {
+		return nil, errors.New("gitlab.project_id or gitlab.project is required")
+	}
+	if cfg.ProjectID <= 0 {
+		return c.GetProject(cfg.Project)
+	}
+	byID, err := c.GetProject(cfg.ProjectID)
+	if err != nil || cfg.Project == "" {
+		return byID, err
+	}
+	byPath, err := c.GetProject(cfg.Project)
+	if err != nil {
+		return nil, err
+	}
+	if byID.ID != byPath.ID {
+		return nil, fmt.Errorf("project_id %d (%s) and project %s (ID %d) are different GitLab projects; keep only one of them in migration.yaml, and check GITLAB_PROJECT and GITLAB_PROJECT_ID in .env and the environment",
+			cfg.ProjectID, byID.PathWithNamespace, cfg.Project, byPath.ID)
+	}
+	return byID, nil
 }
 
 // GetProjectMembers retrieves the members of a specific project by its ID.

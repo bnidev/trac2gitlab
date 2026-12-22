@@ -103,11 +103,7 @@ func (s *Server) handleTestGitLab(w http.ResponseWriter, r *http.Request) {
 		t.done(false, withAuthHint(err.Error(), "check GITLAB_TOKEN in .env"))
 		return
 	}
-	ref := any(cfg.GitLab.ProjectID)
-	if cfg.GitLab.ProjectID == 0 {
-		ref = cfg.GitLab.Project
-	}
-	project, err := client.GetProject(ref)
+	project, err := client.GetTargetProject(cfg.GitLab)
 	if err != nil {
 		t.done(false, err.Error())
 		return

@@ -149,11 +149,7 @@ func checkUsersInGitLab(cfg config.Config, users []identity.User, rows []UserRow
 		out.note = err.Error()
 		return out
 	}
-	ref := any(cfg.GitLab.ProjectID)
-	if cfg.GitLab.ProjectID <= 0 {
-		ref = cfg.GitLab.Project
-	}
-	project, err := client.GetProject(ref)
+	project, err := client.GetTargetProject(cfg.GitLab)
 	if err != nil {
 		out.note = "Could not reach the GitLab target: " + err.Error()
 		return out
