@@ -1,11 +1,13 @@
 package validate
 
 import (
+	"encoding/json"
 	"io"
 	"net/http"
 	"net/http/httptest"
 	"os"
 	"path/filepath"
+	"reflect"
 	"strings"
 	"testing"
 	"time"
@@ -329,6 +331,87 @@ func TestRunIncompleteExport(t *testing.T) {
 			md := report.Markdown("proj")
 			if report.Verdict() != tt.verdict || !strings.Contains(md, tt.want) {
 				t.Errorf("verdict = %s, want %s with %q:\n%s", report.Verdict(), tt.verdict, tt.want, md)
+			}
+		})
+	}
+}
+
+func TestCheckWikiAttachments(t *testing.T) {
+	const linked = "text ![a.png](uploads/h/a.png)"
+	page := func(slug, content string) []*gitlab.Wiki {
+		return []*gitlab.Wiki{{Slug: slug, Content: content}}
+	}
+	tests := []struct {
+		name           string
+		page           string // Trac name
+		author         string
+		notExported    bool
+		exclude        []string
+		excludeAuthors []string
+		wikis          []*gitlab.Wiki
+		want           Section
+		warns          bool
+	}{
+		{name: "plain", page: "Start", wikis: page("Start", linked), want: Section{Expected: 1, Found: 1, Matched: 1}},
+		{name: "one space", page: "My Page", wikis: page("My-Page", linked), want: Section{Expected: 1, Found: 1, Matched: 1}},
+		{name: "several spaces", page: "My  Long Page", wikis: page("My-Long-Page", linked), want: Section{Expected: 1, Found: 1, Matched: 1}},
+		{name: "folder", page: "Parent/My Page", wikis: page("Parent/My-Page", linked), want: Section{Expected: 1, Found: 1, Matched: 1}},
+		{name: "umlauts", page: "Über uns Ä", wikis: page("Über-uns-Ä", linked), want: Section{Expected: 1, Found: 1, Matched: 1}},
+		{name: "other case", page: "My PAGE", wikis: page("my-page", linked), want: Section{Expected: 1, Found: 1, Matched: 1}},
+		{name: "page missing", page: "My Page", wikis: page("Parent/My-Page", linked), want: Section{Expected: 1, Found: 1}, warns: true},
+		{name: "not linked", page: "My Page", wikis: page("My-Page", "text a.png"), want: Section{Expected: 1, Found: 1}, warns: true},
+		{name: "excluded by name", page: "My Page", exclude: []string{"My*"}},
+		{name: "excluded by name, not exported", page: "My Page", notExported: true, exclude: []string{"My*"}},
+		{name: "excluded by author", page: "My Page", author: "trac", excludeAuthors: []string{"trac"}},
+		{name: "excluded, still in GitLab", page: "My Page", exclude: []string{"My*"}, wikis: page("My-Page", linked)},
+		{name: "other page excluded", page: "My Page", exclude: []string{"Trac*"}, want: Section{Expected: 1, Found: 1}, warns: true},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+				w.Header().Set("Content-Type", "application/json")
+				_ = json.NewEncoder(w).Encode(tt.wikis)
+			}))
+			t.Cleanup(srv.Close)
+
+			dir := t.TempDir()
+			write := func(name string, value any) {
+				t.Helper()
+				data, err := json.Marshal(value)
+				if err != nil {
+					t.Fatal(err)
+				}
+				if err := os.WriteFile(filepath.Join(dir, name), data, 0o644); err != nil {
+					t.Fatal(err)
+				}
+			}
+			if err := os.Mkdir(filepath.Join(dir, "wiki"), 0o755); err != nil {
+				t.Fatal(err)
+			}
+			filename := tt.page + "/a.png"
+			if !tt.notExported {
+				write("wiki/page.v1.json", trac.WikiPage{
+					Name: tt.page, Author: tt.author, Version: 1,
+					Attachments: []trac.Attachment{{Filename: filename}},
+				})
+			}
+			write("trac-wiki-attachments.json", attachmentMap{Attachments: []attachmentRecord{{
+				Page: tt.page, Filename: filename, URL: "uploads/h/a.png", Markdown: "![a.png](uploads/h/a.png)", Target: "t",
+			}}})
+
+			cfg := &config.Config{}
+			cfg.GitLab.BaseURL, cfg.GitLab.APIPath = srv.URL, "/api/v4"
+			cfg.ExportOptions.ExportDir = dir
+			cfg.ExportOptions.WikiExclude, cfg.ExportOptions.WikiExcludeAuthors = tt.exclude, tt.excludeAuthors
+			client, err := gitlab.NewGitLabClient(cfg)
+			if err != nil {
+				t.Fatal(err)
+			}
+			report := &Report{}
+			checkAttachments(report, client, cfg, 1, "t", nil, nil)
+			if len(report.Errors) > 0 || !reflect.DeepEqual(report.Attachments, tt.want) || (len(report.Warnings) > 0) != tt.warns {
+				t.Errorf("attachments = %+v, want %+v; warnings = %v, want any: %v; errors = %v",
+					report.Attachments, tt.want, report.Warnings, tt.warns, report.Errors)
 			}
 		})
 	}

@@ -364,9 +364,13 @@ func checkAttachments(report *Report, client *gitlab.Client, cfg *config.Config,
 		}
 		report.Attachments.Expected += len(file.Meta.Attachments)
 	}
-	report.Attachments.Found += len(wikiMap.Attachments)
 	for _, record := range wikiMap.Attachments {
-		if linkPresent(contentBySlug[strings.ToLower(record.Page)], record) {
+		// Uploaded before the page was excluded.
+		if cfg.ExportOptions.WikiExcluded(record.Page, wikiExpected[record.Page].Meta.Author) {
+			continue
+		}
+		report.Attachments.Found++
+		if linkPresent(contentBySlug[importer.WikiSlugKey(record.Page)], record) {
 			report.Attachments.Matched++
 		} else {
 			report.warn("wiki attachment %q not linked on %q", record.Filename, record.Page)
