@@ -9,6 +9,7 @@ import (
 	"path/filepath"
 	"strconv"
 	"strings"
+	"time"
 
 	"github.com/bnidev/trac2gitlab/internal/config"
 	"github.com/bnidev/trac2gitlab/internal/preflight"
@@ -29,6 +30,8 @@ type PreflightResult struct {
 	Warnings []string `json:"warnings"`
 	// Settings fingerprints the connection this verdict was made for.
 	Settings string `json:"settings"`
+	// StartedAt is when the checks began. Older reports do not have it.
+	StartedAt time.Time `json:"startedAt"`
 }
 
 // outdated is shown instead of a verdict that was made for other settings.
@@ -93,10 +96,10 @@ func (s *Server) handlePreflightRun(w http.ResponseWriter, r *http.Request) {
 	}
 	s.log(r, "preflight run", "projectDir", dir)
 
-	settings := preflightSettings(&cfg)
+	settings, started := preflightSettings(&cfg), time.Now().UTC()
 	report := preflight.Run(&cfg)
 	result := toResult(report)
-	result.Settings = settings
+	result.Settings, result.StartedAt = settings, started
 	path := filepath.Join(cfg.ProjectDir, "reports", "preflight.md")
 	if err := os.MkdirAll(filepath.Dir(path), 0755); err != nil {
 		http.Error(w, err.Error(), http.StatusInternalServerError)

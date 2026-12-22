@@ -109,9 +109,15 @@ func (s *Server) handleExecute(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "preflight verdict is "+quoted(verdict)+"; run preflight until READY or READY WITH WARNINGS first", http.StatusConflict)
 		return
 	}
+	// Ask GitLab which project this is: the same one can be written in many ways.
+	target, err := pipeline.ResolveTarget(&cfg)
+	if err != nil {
+		http.Error(w, err.Error(), http.StatusBadGateway)
+		return
+	}
 	cfg.DryRun = false
 	s.log(r, "execute", "projectDir", dir)
-	job, err := s.Jobs.Start(dir, "execute", func(j *Job) error {
+	job, err := s.Jobs.StartExecute(dir, target, result.StartedAt, func(j *Job) error {
 		_, err := pipeline.Migrate(&cfg, s.Jobs.progress(j.ID))
 		return err
 	})

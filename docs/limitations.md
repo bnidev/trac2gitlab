@@ -81,6 +81,14 @@ in GitLab after the migration.
 - `migrate` refuses to run, dry-run included, when an issue number or wiki page
   it needs already holds content it did not create. Existing issues outside the
   exported ticket numbers only cause a preflight warning.
+- The wizard refuses Execute while another of its projects is executing into the
+  same GitLab project. GitLab is asked which project it is, so another spelling
+  of the URL, or the ID instead of the path, makes no difference. Afterwards the
+  other project needs a new preflight, because the target has changed. The
+  wizard only knows about its own runs: it does not see `migrate --execute` on
+  the command line or a second `trac2gitlab serve`, so never run those against
+  the same GitLab project at the same time. After a restart it no longer asks
+  for the new preflight; run it yourself.
 
 ## Source and transport
 
