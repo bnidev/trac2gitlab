@@ -1,6 +1,7 @@
 package references
 
 import (
+	"cmp"
 	"reflect"
 	"testing"
 
@@ -22,7 +23,7 @@ func schemeTestRefs(t *testing.T) *Refs {
 func TestSchemeLinks(t *testing.T) {
 	r := schemeTestRefs(t)
 	const issue, page = "https://gl/g/p/-/issues/3", "https://gl/g/p/-/wikis/Ns:Page"
-	for _, tc := range []struct{ in, want, kept string }{
+	for _, tc := range []struct{ in, want, kept, reason string }{
 		{in: "[[http://example.org|label]]", want: "[label](http://example.org)"},
 		{in: "[[http://example.org|my label]]", want: "[my label](http://example.org)"},
 		{in: "[[https://example.org/x]]", want: "[https://example.org/x](https://example.org/x)"},
@@ -41,7 +42,7 @@ func TestSchemeLinks(t *testing.T) {
 		{in: "[[Ns:Page|label]] [[wiki:Ns:Page|label]]", want: "[label](" + page + ") [label](" + page + ")"},
 		{in: "[[Ns:Page#part|label]]", want: "[label](" + page + "#part)"},
 		{in: "[[Ns:Gone|label]]", want: "[Ns:Gone label]", kept: "Ns:Gone"},
-		{in: "[[trac:wiki:Start|label]]", want: "[trac:wiki:Start label]", kept: "trac:wiki:Start"},
+		{in: "[[trac:wiki:Start|label]]", want: "[trac:wiki:Start label]", kept: "trac:wiki:Start", reason: NoPrefix},
 		{in: "[[foo://bar|label]]", want: "[foo://bar label]", kept: "foo://bar"},
 		{in: "[[ http://example.org | x ]] [[ http://example.org|my label ]]", want: "[x](http://example.org) [my label](http://example.org)"},
 		{in: "[[ https://example.org/x ]] [[ mailto:a@b.c | mail ]]", want: "[https://example.org/x](https://example.org/x) [mail](mailto:a@b.c)"},
@@ -57,7 +58,7 @@ func TestSchemeLinks(t *testing.T) {
 		}
 		var want []KeptLink
 		if tc.kept != "" {
-			want = []KeptLink{{Target: tc.kept, Reason: NoWikiPage, text: tc.want}}
+			want = []KeptLink{{Target: tc.kept, Reason: cmp.Or(tc.reason, NoWikiPage), text: tc.want}}
 		}
 		if got := r.KeptLinks(exported); !reflect.DeepEqual(got, want) {
 			t.Errorf("%q: kept %+v, want %+v", tc.in, got, want)

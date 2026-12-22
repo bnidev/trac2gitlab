@@ -18,7 +18,9 @@ var (
 	schemeMdLinkRe = regexp.MustCompile(`\[([^\[\]\n]+)\]\(([A-Za-z][\w.+-]*:[^()<>\n]+)\.md\)`)
 	// Older exports broke [[http://url|my label]] into [[label](http://url|my)].
 	urlOldDoubleRe = regexp.MustCompile(`\[\[([^\[\]\n]*)\]\((https?://[^()\s]+)\)\]`)
-	keptLinkRe     = regexp.MustCompile("\x00K(\\d+)\x00")
+	// A target such as trac:ticket:1.
+	prefixedTargetRe = regexp.MustCompile(`^` + Prefixed)
+	keptLinkRe       = regexp.MustCompile("\x00K(\\d+)\x00")
 )
 
 // KeptLink is a link that becomes text, because nothing in GitLab fits it.
@@ -89,8 +91,11 @@ func (r *Refs) repairLinks(text string) (string, []KeptLink) {
 			return m
 		}
 		reason := NoWikiPage
-		if utils.IsTracRealm(target) {
+		switch {
+		case utils.IsTracRealm(target):
 			reason = utils.NoLinkForm
+		case prefixedTargetRe.MatchString(target):
+			reason = NoPrefix
 		}
 		kept = append(kept, KeptLink{Target: target, Reason: reason, text: link})
 		return fmt.Sprintf("\x00K%d\x00", len(kept)-1)
