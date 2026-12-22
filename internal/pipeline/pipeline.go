@@ -175,12 +175,20 @@ func ResolveProjectID(cfg *config.Config) error {
 	if cfg.GitLab.ProjectID > 0 && cfg.GitLab.ProjectPath != "" {
 		return nil
 	}
+	_, err := ResolveTarget(cfg)
+	return err
+}
+
+// ResolveTarget looks up the configured GitLab project, stores its numeric ID
+// and path in cfg, and returns its importer.TargetKey. The key is the same
+// however the project is written: by ID or path, with any spelling of the URL.
+func ResolveTarget(cfg *config.Config) (string, error) {
 	if cfg.GitLab.Project == "" && cfg.GitLab.ProjectID <= 0 {
-		return fmt.Errorf("gitlab.project_id or gitlab.project is required")
+		return "", fmt.Errorf("gitlab.project_id or gitlab.project is required")
 	}
 	client, err := gitlab.NewGitLabClient(cfg)
 	if err != nil {
-		return err
+		return "", err
 	}
 	ref := any(cfg.GitLab.Project)
 	if cfg.GitLab.Project == "" {
@@ -188,11 +196,11 @@ func ResolveProjectID(cfg *config.Config) error {
 	}
 	project, err := client.GetProject(ref)
 	if err != nil {
-		return fmt.Errorf("resolve gitlab project %q: %w", cfg.GitLab.Project, err)
+		return "", fmt.Errorf("resolve gitlab project %q: %w", cfg.GitLab.Project, err)
 	}
 	cfg.GitLab.ProjectID = int(project.ID)
 	cfg.GitLab.ProjectPath = project.PathWithNamespace
-	return nil
+	return importer.TargetKey(project), nil
 }
 
 // Migrate runs the enabled import phases and records each one in
@@ -221,6 +229,11 @@ func Migrate(cfg *config.Config, progress *Progress) (*state.Migration, error) {
 	}
 	if present == 0 && !cfg.DryRun {
 		if err := importer.RetireUntaggedRecords(cfg); err != nil {
+			return nil, err
+		}
+	}
+	if cfg.ImportOptions.ImportMilestones && !cfg.DryRun {
+		if err := importer.StartMilestoneRecords(client, cfg, cfg.GitLab.ProjectID, present); err != nil {
 			return nil, err
 		}
 	}

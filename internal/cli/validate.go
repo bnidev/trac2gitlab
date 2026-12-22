@@ -45,6 +45,9 @@ func validateCmd(ctx *app.AppContext) *cobra.Command {
 			if report.Conversion != nil {
 				fmt.Printf("  conversion:  %s\n", report.Conversion.Text)
 			}
+			if report.ExportProblem != "" {
+				fmt.Printf("  export:      incomplete: %s\n", report.ExportProblem)
+			}
 			fmt.Printf("  report:      %s\n", path)
 
 			if report.Verdict() == "FAIL" {

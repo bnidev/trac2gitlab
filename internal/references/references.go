@@ -186,6 +186,10 @@ var (
 	wikiBracketRe    = regexp.MustCompile(`(?i)\[wiki:([^\]]+)\]`)
 	wikiPrefixRe     = regexp.MustCompile(`(?i)\bwiki:([^\s\]]+)`)
 	wikiMdLinkRe     = regexp.MustCompile(`\[([^\]]+)\]\(([^)]+)\.md\)`)
+	// The export writes a quoted page name as [Label](<Page Name.md#section>).
+	wikiAngleLinkRe = regexp.MustCompile(`\]\(<([^<>\n]+?)\.md(?:#([^<>\n]*))?>\)`)
+	// [wiki:"Page Name" Label] or wiki:"Page Name".
+	wikiQuotedRe = regexp.MustCompile(`(?i)\[wiki:("[^"\n]+"|'[^'\n]+')(?:\s+([^\]]+))?\]|\bwiki:("[^"\n]+"|'[^'\n]+')`)
 )
 
 // rewriteTickets rewrites ticket:N as #N and comment:N:ticket:M as a link to
@@ -297,6 +301,26 @@ func (r *Refs) rewriteText(text string) string {
 		return links[idx]
 	})
 
+	text = wikiQuotedRe.ReplaceAllStringFunc(text, func(m string) string {
+		sub := wikiQuotedRe.FindStringSubmatch(m)
+		quoted, label := sub[1]+sub[3], sub[2]
+		target := quoted[1 : len(quoted)-1]
+		if label == "" {
+			label = target
+		}
+		page, section, _ := strings.Cut(target, "#")
+		if link, ok := r.wikiSectionURL(page, section); ok {
+			return fmt.Sprintf("[%s](%s)", label, link)
+		}
+		return m
+	})
+	text = wikiAngleLinkRe.ReplaceAllStringFunc(text, func(m string) string {
+		sub := wikiAngleLinkRe.FindStringSubmatch(m)
+		if link, ok := r.wikiSectionURL(sub[1], sub[2]); ok {
+			return "](" + link + ")"
+		}
+		return m
+	})
 	text = wikiLabelRe.ReplaceAllStringFunc(text, func(m string) string {
 		sub := wikiLabelRe.FindStringSubmatch(m)
 		if url, ok := r.wikiURL(sub[1]); ok {
@@ -337,6 +361,16 @@ func (r *Refs) wikiURL(page string) (string, bool) {
 		return slug, true
 	}
 	return fmt.Sprintf("%s/%s/-/wikis/%s", r.baseURL, r.projectPath, slug), true
+}
+
+// wikiSectionURL is wikiURL for a page and an optional section of it, escaped
+// so the result is a valid link target.
+func (r *Refs) wikiSectionURL(page, section string) (string, bool) {
+	link, ok := r.wikiURL(page)
+	if ok && section != "" {
+		link += "#" + url.PathEscape(section)
+	}
+	return link, ok
 }
 
 func normalizePage(page string) string {

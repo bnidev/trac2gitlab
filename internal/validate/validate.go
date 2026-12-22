@@ -3,7 +3,9 @@ package validate
 
 import (
 	"encoding/json"
+	"errors"
 	"fmt"
+	"io/fs"
 	"os"
 	"path/filepath"
 	"sort"
@@ -15,6 +17,7 @@ import (
 	"github.com/bnidev/trac2gitlab/internal/identity"
 	"github.com/bnidev/trac2gitlab/internal/importer"
 	"github.com/bnidev/trac2gitlab/internal/labels"
+	"github.com/bnidev/trac2gitlab/internal/state"
 	"github.com/bnidev/trac2gitlab/internal/utils"
 	"github.com/bnidev/trac2gitlab/pkg/gitlab"
 )
@@ -39,6 +42,8 @@ type Report struct {
 	// Conversion lists the Trac markup the export could not convert exactly,
 	// from data/conversion-warnings.json. Nil when the file is missing.
 	Conversion *exporter.ConversionSummary
+	// ExportProblem says why the last export is incomplete, "" when it is not.
+	ExportProblem string
 }
 
 func (r *Report) Verdict() string {
@@ -152,8 +157,15 @@ func Run(client *gitlab.Client, cfg *config.Config) (*Report, error) {
 		Fields:  cfg.Labels.Fields,
 	}
 
+	// What an incomplete export lacks cannot show up in the comparison below.
+	if problem := state.ExportProblem(cfg.ProjectDir); problem != "" {
+		report.ExportProblem = strings.ReplaceAll(problem, "\n", "; ")
+		report.fail("the last Trac export is incomplete, so what is missing was not compared; rerun the export, then migrate and validate again: %s", report.ExportProblem)
+	}
+
 	tickets, err := loadTickets(cfg)
-	if err != nil {
+	// An export that failed before its first ticket leaves no tickets directory.
+	if err != nil && (report.ExportProblem == "" || !errors.Is(err, fs.ErrNotExist)) {
 		return nil, err
 	}
 	if err := loadConversion(report, cfg); err != nil {
@@ -176,6 +188,7 @@ func Run(client *gitlab.Client, cfg *config.Config) (*Report, error) {
 
 		checkIssueTimestamps(report, issue, ticket)
 		checkIssueAuthor(report, users, resolver, issue, ticket)
+		checkIssueOwner(report, users, resolver, issue, ticket, cfg.ImportOptions.AssignOwners)
 		checkIssueLabels(report, labelOpts, issue, ticket)
 		checkIssueMilestone(report, issue, ticket)
 	}
@@ -216,6 +229,29 @@ func checkIssueAuthor(report *Report, users *identity.Mapping, resolver *identit
 	}
 	if issue.Author == nil || issue.Author.ID != expected {
 		report.warn("issue #%d author not patched (want user %d)", ticket.ID, expected)
+	}
+}
+
+// checkIssueOwner warns when an owner is neither the assignee nor named in the
+// text and, when owners get assigned, when a mapped owner is not the assignee.
+func checkIssueOwner(report *Report, users *identity.Mapping, resolver *identity.Resolver, issue *gitlab.Issue, ticket importer.IssueRaw, assign bool) {
+	owner := ticket.Owner()
+	if owner == "" {
+		return
+	}
+	expected := int64(0)
+	if users != nil {
+		expected = importer.ResolveAuthor(users, resolver, owner)
+	}
+	if expected != 0 && importer.IsAssigned(issue, expected) {
+		return
+	}
+	named := strings.Contains(issue.Description, importer.OwnerNote(owner))
+	switch {
+	case !named:
+		report.warn("issue #%d does not keep the Trac owner %s: neither assigned nor named in the text", ticket.ID, owner)
+	case assign && expected != 0:
+		report.warn("issue #%d is not assigned to the Trac owner %s (want user %d); the text names them", ticket.ID, owner, expected)
 	}
 }
 

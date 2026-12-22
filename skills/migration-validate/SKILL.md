@@ -38,7 +38,11 @@ Read-only against both systems.
 3. **Interpret.**
    - **Errors** — missing issues/notes/attachments/wiki pages, or missing
      objects referenced by mappings. `FAIL`.
-   - **Warnings** — timestamp drift, author not patched, missing labels,
+   - **Incomplete export** — `state/export.yaml` says the last export failed or
+     was interrupted. Always `FAIL`, even when all counts match: what was never
+     exported is not in the counts. The error names what failed.
+   - **Warnings** — timestamp drift, author not patched, owner not
+     assigned, missing labels,
      unlinked attachments. Decide with the user whether each is acceptable.
    - **Conversion warnings** — Trac markup the export kept or changed, from
      `data/conversion-warnings.json`, grouped by ticket and wiki page. They make
@@ -48,8 +52,13 @@ Read-only against both systems.
    - `PASS` / `PASS WITH WARNINGS` / `FAIL` is the final status.
 
 4. **Remediate and rerun.**
+   - Incomplete export: rerun `export` until it succeeds, then `migrate` and
+     `validate`.
    - Missing content: fix the cause and rerun `migrate` (idempotent).
    - Author warnings: rerun `patch`, then `validate`.
+   - Owner not assigned (only with `assign_owners: true`): the owner cannot read the GitLab project, or somebody changed
+     the assignee. Give the owner access and rerun `migrate`, or accept it.
+   - Owner neither assigned nor named in the text: rerun `migrate`.
    - Timestamp drift: compare the Trac value with the GitLab value; if it is a
      real limitation, document it; do not silently accept a migration-date
      fallback.
