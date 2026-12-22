@@ -35,12 +35,14 @@ type PreflightResult struct {
 const outdated = "OUTDATED"
 
 // preflightSettings fingerprints what a verdict depends on: the Trac source, the
-// GitLab target and the token, whose role decides. Only a hash is stored; access
+// GitLab target, the token, whose role decides, and whether owners get assigned,
+// which preflight warns about. Only a hash is stored; access
 // tokens are random, so it does not give them away.
 func preflightSettings(cfg *config.Config) string {
 	sum := sha256.Sum256([]byte(strings.Join([]string{
 		cfg.Trac.BaseURL, cfg.Trac.RPCPath,
 		cfg.GitLab.BaseURL, cfg.GitLab.APIPath, cfg.GitLab.Project, strconv.Itoa(cfg.GitLab.ProjectID), cfg.GitLab.Token,
+		strconv.FormatBool(cfg.ImportOptions.AssignOwners),
 	}, "\x00")))
 	return hex.EncodeToString(sum[:])
 }

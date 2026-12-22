@@ -43,6 +43,7 @@ func IsAssigned(issue *gitlab.Issue, userID int64) bool {
 // takes a user who can read the project. It leaves out anybody else and still
 // answers with success, so only the returned issue says whether it worked.
 type ownerAssigner struct {
+	enabled   bool // import_options.assign_owners
 	client    *gitlab.Client
 	projectID any
 	users     *identity.Mapping
@@ -50,10 +51,10 @@ type ownerAssigner struct {
 	refused   map[int64]bool // users GitLab left out in this run
 }
 
-// userID returns the GitLab user to assign, or 0 when the owner is not mapped
-// or GitLab already left them out.
+// userID returns the GitLab user to assign, or 0 when assigning is off, the
+// owner is not mapped or GitLab already left them out.
 func (o *ownerAssigner) userID(owner string) int64 {
-	if owner == "" || o.users == nil {
+	if !o.enabled || owner == "" || o.users == nil {
 		return 0
 	}
 	id := ResolveAuthor(o.users, o.resolver, owner)

@@ -23,13 +23,15 @@
   backdated one. They are actions the migration performed, not historical
   users, so they are deliberately left as the migration account rather than
   reassigned. Issue and note authors *are* restored by `trac2gitlab patch`.
-- **Ticket owner**: an owner mapped to a GitLab user becomes the assignee.
+- **Ticket owner**: the issue text names the owner (`Originally owned by ...`).
+  With `import_options.assign_owners: true`, an owner mapped to a GitLab user
+  becomes the assignee instead.
   GitLab only accepts a user who can read the project, and otherwise leaves the
   assignee out without an error. The importer then logs a warning and names the
-  owner at the end of the issue text (`Originally owned by ...`), as it does for
+  owner in the issue text, as it does for
   an owner without a GitLab user. An empty owner and Trac's placeholder
   `< default >` are not people and are left out. Earlier owners are not migrated.
-- **Assignments notify people**: GitLab sends the assignee an email about the
+- **Assignments notify people**: with `assign_owners: true`, GitLab sends the assignee an email about the
   new issue, its comments and its closing, and adds a to-do item, also for an
   issue that is closed. To prevent the emails, turn off "Enable email
   notifications" in the GitLab project settings (Settings > General >
@@ -126,8 +128,8 @@ in GitLab after the migration.
 - A rerun does not reopen or close an issue whose state was changed in GitLab
   after the last change in Trac. `validate` warns about the difference. Manual
   edits to the title and description are overwritten.
-- A rerun assigns the owner when an issue has no assignee and the owner was never
-  assigned to it, for example after an import by an older version or once the
+- With `assign_owners: true`, a rerun assigns the owner when an issue has no assignee and the owner was never
+  assigned to it, for example after an import without the setting or once the
   owner has access to the project. Any assignee set or removed in GitLab stays as
   it is.
 - A rerun adds missing labels but never removes any, so a label that is no longer

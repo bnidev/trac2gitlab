@@ -135,7 +135,7 @@ func Run(cfg *config.Config) *Report {
 				}
 				report.notice("New authors", "not in mappings/users.yaml (%d): %s. Their content gets an explicit footer; run Discover authors again to add them", len(names), firstTen(names))
 			}
-			if emailsEnabled {
+			if emailsEnabled && cfg.ImportOptions.AssignOwners {
 				checkOwnerEmails(report, result, users)
 			}
 		}
@@ -190,7 +190,7 @@ func checkOwnerEmails(report *Report, result *discover.Result, users *identity.M
 		}
 	}
 	if owned > 0 {
-		report.notice("Notification emails", "tickets with a mapped owner (%d) get assigned, and GitLab emails the assignees about each issue and its comments. To prevent that, turn off email notifications in the GitLab project settings during the migration", owned)
+		report.notice("Notification emails", "tickets with a mapped owner (%d) get assigned, and GitLab emails the assignees about each issue and its comments. To prevent that, turn off email notifications in the GitLab project settings during the migration, or set import_options.assign_owners to false", owned)
 	}
 }
 

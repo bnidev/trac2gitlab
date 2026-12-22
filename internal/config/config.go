@@ -166,6 +166,9 @@ type ImportOptions struct {
 	ImportWiki        bool   `yaml:"import_wiki"`
 	UsersFile         string `yaml:"users_file"`
 	CreateUsers       bool   `yaml:"create_users"`
+	// AssignOwners makes mapped ticket owners the assignees. Off by default:
+	// GitLab emails an assignee about the issue, its comments and its closing.
+	AssignOwners bool `yaml:"assign_owners"`
 }
 
 // LoadConfig reads the configuration from the current directory.
@@ -411,6 +414,7 @@ func DefaultConfig() Config {
 			ImportWiki:        true,
 			UsersFile:         "mappings/users.yaml",
 			CreateUsers:       false,
+			AssignOwners:      false,
 		},
 		References: ReferenceOptions{
 			Enabled:        true,

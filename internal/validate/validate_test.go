@@ -204,14 +204,18 @@ func TestCheckIssueOwner(t *testing.T) {
 	for _, tc := range []struct {
 		name, owner, description string
 		assignee                 int64
+		assign                   bool
 		want                     string
 	}{
-		{"assigned", "bob", "text", 5, ""},
-		{"unmapped, named", "dora", "text\n\n---\n_Originally owned by dora_", 0, ""},
-		{"no owner", "< default >", "text", 0, ""},
-		{"mapped, only named", "bob", "text\n\n---\n_Originally owned by bob_", 0, "not assigned to the Trac owner bob"},
-		{"mapped, lost", "bob", "text", 8, "does not keep the Trac owner bob"},
-		{"unmapped, lost", "dora", "text", 0, "does not keep the Trac owner dora"},
+		{"assigned", "bob", "text", 5, true, ""},
+		{"unmapped, named", "dora", "text\n\n---\n_Originally owned by dora_", 0, true, ""},
+		{"no owner", "< default >", "text", 0, true, ""},
+		{"mapped, only named", "bob", "text\n\n---\n_Originally owned by bob_", 0, true, "not assigned to the Trac owner bob"},
+		{"off: mapped, only named", "bob", "text\n\n---\n_Originally owned by bob_", 0, false, ""},
+		{"off: assigned in GitLab", "bob", "text", 5, false, ""},
+		{"off: mapped, lost", "bob", "text", 0, false, "does not keep the Trac owner bob"},
+		{"mapped, lost", "bob", "text", 8, true, "does not keep the Trac owner bob"},
+		{"unmapped, lost", "dora", "text", 0, true, "does not keep the Trac owner dora"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			ticket := importer.IssueRaw{ID: 1}
@@ -221,7 +225,7 @@ func TestCheckIssueOwner(t *testing.T) {
 				issue.Assignees = []*gitlab.IssueAssignee{{ID: tc.assignee}}
 			}
 			report := &Report{}
-			checkIssueOwner(report, users, identity.NewResolver(client, 5), issue, ticket)
+			checkIssueOwner(report, users, identity.NewResolver(client, 5), issue, ticket, tc.assign)
 			if got := strings.Join(report.Warnings, "\n"); (tc.want == "") != (got == "") || !strings.Contains(got, tc.want) {
 				t.Fatalf("warnings %q, want %q", got, tc.want)
 			}

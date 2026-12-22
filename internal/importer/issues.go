@@ -61,7 +61,7 @@ func ImportIssues(client *gitlab.Client, config *config.Config) (Result, error) 
 		return result, err
 	}
 	resolver := identity.NewResolver(client, project.ID)
-	owners := &ownerAssigner{client: client, projectID: project.ID, users: users, resolver: resolver, refused: map[int64]bool{}}
+	owners := &ownerAssigner{enabled: config.ImportOptions.AssignOwners, client: client, projectID: project.ID, users: users, resolver: resolver, refused: map[int64]bool{}}
 
 	slog.Info("Starting issue import...", "project", project.Name, "projectID", project.ID)
 

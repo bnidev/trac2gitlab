@@ -32,6 +32,7 @@ func ownerFixture(t *testing.T) (*fakeTarget, *gitlab.Client, *config.Config, fu
 		canRead:        map[int64]bool{5: true},
 	}
 	client, cfg := targetFixture(t, fake.mux())
+	cfg.ImportOptions.AssignOwners = true
 	writeFixture(t, cfg.ImportOptions.UsersFile, ownerUsers)
 	return fake, client, cfg, func(owner, status string) {
 		t.Helper()
@@ -105,6 +106,33 @@ func TestTicketOwner(t *testing.T) {
 				})
 			}
 		}
+	}
+}
+
+// Without assign_owners nobody is assigned, so nobody gets an email, and the text
+// names the owner. Turning it on later moves the owner from the text to the
+// assignee; turning it off again takes nobody away.
+func TestAssignOwnersOff(t *testing.T) {
+	const named = "text\n\n---\n_Originally owned by bob_"
+	for _, existing := range []bool{false, true} {
+		t.Run(map[bool]string{false: "new issue", true: "imported before without its owner"}[existing], func(t *testing.T) {
+			fake, client, cfg, write := ownerFixture(t)
+			write("bob", "closed")
+			if existing {
+				fake.issue = map[string]any{"id": 9, "iid": 1, "title": "T", "description": "text", "state": "closed"}
+			}
+			for run, step := range []struct {
+				assign      bool
+				assignee    int64
+				description string
+			}{{false, 0, named}, {false, 0, named}, {true, 5, "text"}, {false, 5, "text"}} {
+				cfg.ImportOptions.AssignOwners = step.assign
+				importOnce(t, client, cfg)
+				if got := assigneeID(fake); got != step.assignee || fake.issue["description"] != step.description {
+					t.Fatalf("run %d: assignee %d, description %q", run, got, fake.issue["description"])
+				}
+			}
+		})
 	}
 }
 
