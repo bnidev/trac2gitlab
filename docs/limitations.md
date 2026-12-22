@@ -159,6 +159,12 @@ show up before the import, and one that a new mapping resolves is gone.
 - A table that is indented in Trac becomes a normal table. Trac shows it inside a
   quote. Exports of older versions turned a table indented by two or more spaces
   into a quote with the Trac markup in it. Run the export again, then the import.
+- As in Trac, a line that starts with `||` is a table row, also without closing
+  bars. This includes text such as `|| b && c` outside a code block. A backslash
+  after the last bars continues the row on the next line, and `[[BR]]` in a cell
+  becomes `<br>`. Exports of older versions left such rows as Trac markup, and
+  split code with `||` in a cell into two cells. Run the export again, then the
+  import.
 - Other macros with arguments, such as `[[TitleIndex(Parent/)]]`, are kept as
   they are. A macro without them, such as `[[TitleIndex]]`, becomes a page link.
   Trac's built-in macros of that kind get a warning; one from a plugin cannot be
