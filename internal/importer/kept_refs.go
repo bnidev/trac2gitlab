@@ -145,6 +145,8 @@ func KeptReferences(cfg *config.Config) ([]trac.ConversionWarning, error) {
 var reKeptRef = regexp.MustCompile(`\[\[[\w/+.-]+\??\(.*?\)\]\]|\]\([^)\n]*\)|https?://\S+` +
 	`|\b(?:raw-)?attachment:(?:"[^"\n]+"[^\s\])|]*|[^\s\])|"]+)` +
 	`|(?i:(!?\bchangeset:"?[0-9a-f]+[^\s\])|]*)` +
+	`|(!?\b(?:comment:\w+:)?ticket:#?\d+` + references.TicketList + `(?:` + references.TicketSuffix + `)?)` +
+	`|(!?\b(?:comment:\w+:)?ticket:#?\d+(?:\w|:\S)[^\s\])|]*)` +
 	`|(!?\b(?:comment:\w+:)?ticket:#?\d+(?:` + references.TicketSuffix + `)?|\B#\d+#comment:\d+)` +
 	`|(!?\bwiki:[^\s\])|]+)` +
 	`|\[((?:comment:\w+:)?ticket:#?\d+[#?][^\s\[\]]*))`)
@@ -159,6 +161,8 @@ func keptReferences(text string, tracLinks bool) []string {
 	var messages []string
 	reasons := []string{
 		"no commit for it in the changeset mapping",
+		"it names several tickets, and only single tickets become links",
+		"it is not a plain ticket number",
 		"not in the ticket mapping",
 		noWikiPage,
 		"not in the ticket mapping",

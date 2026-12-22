@@ -71,3 +71,46 @@ func TestWarningsNameWholeTargets(t *testing.T) {
 		t.Errorf("got  %q\nwant %q", got, want)
 	}
 }
+
+func TestEmailAddressesAreNotFormatted(t *testing.T) {
+	const mail = "a__b__c@x.org"
+	for name, tc := range map[string]struct{ in, want string }{
+		"bare":                {"mail " + mail + " now", "mail " + mail + " now"},
+		"all markup":          {"a__b__c''d''e'''f'''@x__y__z.org", "a__b__c''d''e'''f'''@x__y__z.org"},
+		"starts with _":       {"_a__b__c@x.org", "_a__b__c@x.org"},
+		"two":                 {mail + ", " + mail, mail + ", " + mail},
+		"escaped":             {"!" + mail, "!" + mail},
+		"angle brackets":      {"<" + mail + "> <a__b@x.org>", "<" + mail + "> <a__b@x.org>"},
+		"parentheses":         {"(" + mail + ")", "(" + mail + ")"},
+		"punctuation":         {mail + ". " + mail + "? " + mail + ": x", mail + ". " + mail + "? " + mail + ": x"},
+		"quotes":              {"'" + mail + "'", "'" + mail + "'"},
+		"link label":          {"[http://a.org " + mail + "]", "[" + mail + "](http://a.org)"},
+		"double, label":       {"[[http://a.org|" + mail + "]]", "[" + mail + "](http://a.org)"},
+		"table":               {"||" + mail + "||'''" + mail + "'''||", "| " + mail + " | **" + mail + "** |\n| --- | --- |"},
+		"heading":             {"== " + mail + " ==", "## " + mail},
+		"list":                {" * " + mail, "* " + mail},
+		"definition":          {" " + mail + ":: text", mail + "\n: text"},
+		"line break":          {mail + "[[BR]]__b__", mail + "  \n<u>b</u>"},
+		"bold":                {"'''a@x.org''' '''" + mail + "'''", "**a@x.org** **" + mail + "**"},
+		"bold italic":         {"'''''" + mail + "'''''", "***" + mail + "***"},
+		"italic text":         {"''mail " + mail + "''", "*mail " + mail + "*"},
+		"underlined":          {"__a@x.org__ __" + mail + "__", "<u>a@x.org</u> <u>" + mail + "</u>"},
+		"bold underlined":     {"'''__" + mail + "__'''", "**<u>" + mail + "</u>**"},
+		"superscript":         {"^" + mail + "^ ,," + mail + ",,", "<sup>" + mail + "</sup> <sub>" + mail + "</sub>"},
+		"markup around":       {"__a__ " + mail + " __b__", "<u>a</u> " + mail + " <u>b</u>"},
+		"markup after":        {mail + "''b''", mail + "*b*"},
+		"url with a user":     {"ssh://a__b__c@x.org/d__e__f", "ssh://a__b__c@x.org/d__e__f"},
+		"user":                {"@user __b__@user", "@user <u>b</u>@user"},
+		"no top-level domain": {"foo@bar a__b__c@bar", "foo@bar a<u>b</u>c@bar"},
+		"revision":            {"source:trunk/x@12 log:trunk@1:3", "source:trunk/x@12 log:trunk@1:3"},
+		"decorator":           {"@__init__ @a.__b__", "@<u>init</u> @a.<u>b</u>"},
+		"no name":             {"__@x.org__ ''@x.org''", "<u>@x.org</u> *@x.org*"},
+		"not ASCII":           {"é__b__@x.org", "é__b__@x.org"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			if got := TracToMarkdown(tc.in); got != tc.want {
+				t.Errorf("got  %q\nwant %q", got, tc.want)
+			}
+		})
+	}
+}

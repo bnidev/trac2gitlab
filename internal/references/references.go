@@ -177,6 +177,10 @@ func (r *Refs) RewriteTickets(text string) string {
 // #comment:2 or ?replyto=1, without the punctuation of the sentence around it.
 const TicketSuffix = `[#?]\pL(?:[\pL\pN_:/?&=%+.#@-]*[\pL\pN_/=])?`
 
+// TicketList matches what makes ticket:1-3 or ticket:1,2 name several tickets.
+// They stay as text: a range can be long, and tickets in it can be missing.
+const TicketList = `(?:[-,]\d+)+`
+
 var (
 	// Link targets, URLs, macros the export kept and escaped tickets are never
 	// rewritten.
@@ -188,7 +192,7 @@ var (
 	ticketBracketRe = regexp.MustCompile(`(?i)\[(?:(?:comment:(\d+):)?ticket:#?(\d+)([#?][^\s\[\]]*)?|#(\d+)([#?]\pL[^\s\[\]]*))(?:[ \t]+([^\]\n]+))?\]`)
 	// The last group is text that makes it another kind of reference, such as
 	// ticket:3:file.png, ticket:1-3 or ticket:1,2.
-	ticketPlainRe    = regexp.MustCompile(`(?i)(\A|[^\w:/!])(?:comment:(\d+):)?ticket:#?(\d+)(?:(` + TicketSuffix + `)|(\w|:\S|[-,]\d))?`)
+	ticketPlainRe    = regexp.MustCompile(`(?i)(\A|[^\w:/!])(?:comment:(\d+):)?ticket:#?(\d+)(?:(` + TicketSuffix + `)|(` + TicketList + `|\w|:\S))?`)
 	ticketRawRe      = regexp.MustCompile(`(\A|[^A-Za-z0-9_/&#])#(\d+)(?:(` + TicketSuffix + `)|\b)`)
 	commentSuffixRe  = regexp.MustCompile(`(?i)^#comment:(\d+)$`)
 	ticketKeptRe     = regexp.MustCompile("\x00T(\\d+)\x00")

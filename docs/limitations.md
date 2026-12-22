@@ -52,6 +52,9 @@
 - Other additions to a ticket number, such as `ticket:3#anchor` or
   `ticket:3?x=1`, also link to the issue. Without a label, the link text shows
   the addition: `#3#anchor`.
+- References to several tickets, such as `ticket:1-3` or `ticket:1,2`, stay as
+  text and are listed with the conversion warnings. `ticket:1, ticket:2`
+  becomes two links.
 - Issue titles cannot hold links. Only `ticket:3` becomes `#3` there; wiki and
   changeset references stay as text.
 - A rerun also rewrites the ticket references of comments that an older version
@@ -127,11 +130,12 @@ show up before the import, and one that a new mapping resolves is gone.
 - Exports of older versions added `.md` to these links. The import repairs links
   to Trac objects. It cannot repair every URL: `http://example.org.md` could be
   right. Run the export again to fix those.
-- URLs and the targets of other links, such as `source:trunk/__init__.py`, are
-  not formatted, even if they contain Trac markup such as `__` or `''`. As in
-  Trac, a URL without brackets ends before punctuation or markup that follows it.
-  Exports of older versions changed such URLs, for example to
-  `http://example.org/x<u>y</u>z`. Run the export again, then the import.
+- URLs, email addresses and the targets of other links, such as
+  `source:trunk/__init__.py`, are not formatted, even if they contain Trac
+  markup such as `__` or `''`. As in Trac, a URL without brackets ends before
+  punctuation or markup that follows it. Exports of older versions changed such
+  URLs and addresses, for example to `http://example.org/x<u>y</u>z` or
+  `a<u>b</u>c@example.org`. Run the export again, then the import.
 - A definition list (` term:: text`) becomes a GitLab description list, which
   needs GitLab 17.7 or newer. As in Trac, the line must start with a space, and
   `::` must be followed by a space or the end of the line. Other text with `::`,

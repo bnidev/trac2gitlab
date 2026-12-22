@@ -99,6 +99,9 @@ func TestTicketSuffixes(t *testing.T) {
 		"[#1?x=1 x]":                                                  "[x]" + target, // older import
 		"[ticket:1#comment:description x]":                            "[x]" + target,
 		"ticket:1#comment:description":                                "[#1#comment:description]" + target,
+		"ticket:1, and ticket:1,ticket:2":                             "#1, and #1,#2",
+		"ticket:1-based, ticket:1 - 2":                                "#1-based, #1 - 2",
+		"ticket:1-2,ticket:1":                                         "ticket:1-2,#1",
 		"is it ticket:1? or #1?":                                      "is it #1? or #1?",
 	} {
 		got := r.Rewrite(in)
@@ -112,6 +115,8 @@ func TestTicketSuffixes(t *testing.T) {
 	for _, in := range []string{
 		"ticket:9#comment:2", "[ticket:9#comment:2 x]", "#9#comment:2", "[#9#comment:2 x]", "ticket:9?x=1", "[ticket:9#a x]",
 		"!ticket:1#comment:2", "!ticket:#1#comment:2", "![ticket:1#comment:2 x]", `!\#1#comment:2`,
+		"ticket:1-3", "ticket:1,2", "ticket:1-2,2", "ticket:1-300", "ticket:1-2?x=1", "[ticket:1,2 x]", "[ticket:1-2]",
+		"comment:1:ticket:1-2", "ticket:1:a.png", "[ticket:1:a.png x]", "ticket:1b", "#1-2", "#1,2", "!ticket:1-2",
 		"`[ticket:1#comment:2 x]`", "https://trac/ticket:1#comment:2", "[#1 x]",
 	} {
 		if got := r.Rewrite(in); got != in {
