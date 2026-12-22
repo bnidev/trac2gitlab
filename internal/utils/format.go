@@ -49,6 +49,7 @@ func ConvertTracToMarkdown(input string) (string, []string) {
 		return code.keep("`" + span + "`")
 	})
 
+	warnMacros(input, code.restore, warn)
 	input = convertHeadings(input, warn)
 
 	// Font styles
@@ -70,6 +71,9 @@ func ConvertTracToMarkdown(input string) (string, []string) {
 
 	// External links: [http://url Label]
 	input = regexp.MustCompile(`\[(https?://[^\s\]]+)\s+([^\]]+)\]`).ReplaceAllString(input, `[$2]($1)`)
+
+	// Quoted names may hold spaces: [wiki:"Page Name#section" Label]
+	input = reQuotedWikiLink.ReplaceAllStringFunc(input, convertQuotedWikiLink)
 
 	// Wiki links: [wiki:Page Label] / [wiki:Page] → [Label](Page.md)
 	reWikiLink := regexp.MustCompile(`\[wiki:([^\s\]]+)(?:\s+([^\]]+))?\]`)
@@ -124,6 +128,7 @@ var (
 	// {{{#!name args}}} opening a block, on one line or with #!name on the next.
 	reWrapperOpen   = regexp.MustCompile(`^\s*{{{\s*#!(\w+)((?:\s.*)?)$`)
 	reProcessorLine = regexp.MustCompile(`^\s*#!(\w+)((?:\s.*)?)$`)
+	reMacro         = regexp.MustCompile(`!?\[\[([\w/+.-]+)\??(\(.*?\))?\]\]`)
 	reTOCMacro      = regexp.MustCompile(`\[\[(TOC|PageOutline)(?:\(([^)]*)\))?\]\]`)
 	// = Heading =, with optional closing equals signs and an explicit anchor.
 	reHeading       = regexp.MustCompile(`(?m)^(={1,6})[ \t]*(.+?)[ \t]*(\r?)$`)
@@ -204,6 +209,30 @@ func convertTableOfContents(input string, keep func(string) string, warn func(st
 		}
 		return keep("[[_TOC_]]")
 	})
+}
+
+// linkedMacros are the macros of a plain Trac that also work without
+// parentheses, where they look like a link to a page.
+var linkedMacros = []string{
+	"InterTrac", "InterWiki", "KnownMimeTypes", "MacroList", "RecentChanges",
+	"RepositoryIndex", "TicketQuery", "TitleIndex", "TracAdminHelp", "TracGuideToc", "TracIni",
+}
+
+// warnMacros reports the macros no rule converts: [[Name(args)]] is kept, and a
+// macro without parentheses becomes a page link. The tables of contents have
+// warnings of their own, and the importer resolves [[Image(...)]]. A leading !
+// is Trac's escape: that text is no macro.
+func warnMacros(input string, restore func(string) string, warn func(string, ...any)) {
+	for _, m := range reMacro.FindAllStringSubmatch(input, -1) {
+		name, args := m[1], m[2]
+		switch {
+		case m[0][0] == '!' || name == "Image" || name == "TOC" || name == "PageOutline":
+		case args != "":
+			warn("%s kept: this Trac macro has no Markdown form", restore(m[0]))
+		case slices.Contains(linkedMacros, name):
+			warn("%s changed to a page link: this Trac macro has no Markdown form", m[0])
+		}
+	}
 }
 
 // tocFlags are the TocMacro flags that only change how the current page's TOC
@@ -358,6 +387,28 @@ func convertTracLinks(input string) string {
 		}
 		return "[" + label + "](" + target + ".md)"
 	})
+}
+
+// Trac takes double or single quotes around a page name.
+var reQuotedWikiLink = regexp.MustCompile(`\[wiki:("[^"\n]+"|'[^'\n]+')(?:\s+([^\]]+))?\]`)
+
+// convertQuotedWikiLink rewrites [wiki:"Page Name#section" Label] as
+// [Label](<Page Name.md#section>). A Markdown link target with spaces is only
+// valid in angle brackets. The importer points it at the GitLab page.
+func convertQuotedWikiLink(m string) string {
+	parts := reQuotedWikiLink.FindStringSubmatch(m)
+	target, label := parts[1][1:len(parts[1])-1], parts[2]
+	if label == "" {
+		label = target
+	}
+	page, section, found := strings.Cut(target, "#")
+	if page = strings.TrimSpace(page); page != "" {
+		page += ".md"
+	}
+	if found {
+		page += "#" + section
+	}
+	return "[" + label + "](<" + page + ">)"
 }
 
 type tableCell struct {

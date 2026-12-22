@@ -139,7 +139,7 @@ func (c *Client) parseTicketHistory(id int, resp []any) (TicketHistory, error) {
 		// comes from ticket.get), so only its warnings are reported.
 		where := ConversionWarning{Ticket: int64(id), Field: field}
 		if field == FieldComment && fields[3] != nil {
-			where.Comment = commentNumber(fmt.Sprintf("%v", fields[3]))
+			where.Comment = CommentNumber(fmt.Sprintf("%v", fields[3]))
 		}
 		// Status values are names such as "closed", not wiki text.
 		value := func(v any, report bool) *string {
@@ -203,9 +203,9 @@ func (c *Client) GetTicketFields() ([]TicketField, error) {
 	return fields, nil
 }
 
-// commentNumber returns the number of a Trac comment from the OldValue of its
+// CommentNumber returns the number of a Trac comment from the OldValue of its
 // changelog entry: "3", or "2.3" for comment 3 replying to comment 2.
-func commentNumber(oldValue string) string {
+func CommentNumber(oldValue string) string {
 	if i := strings.LastIndex(oldValue, "."); i >= 0 {
 		return oldValue[i+1:]
 	}

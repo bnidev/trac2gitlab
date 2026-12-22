@@ -40,6 +40,7 @@ func TestExportSummaryConversionWarnings(t *testing.T) {
 	tests := []struct {
 		name string
 		file string // data/conversion-warnings.json; "" writes none
+		desc string // description of ticket 1
 		text string
 	}{
 		{name: "export before warnings were kept"},
@@ -49,12 +50,29 @@ func TestExportSummaryConversionWarnings(t *testing.T) {
 			file: `{"warnings": [{"ticket": 1, "field": "description", "message": "m"}, {"page": "Start", "version": 2, "field": "page", "message": "m"}]}`,
 			text: "2 conversion warnings in 1 ticket and 1 wiki page",
 		},
+		{
+			name: "kept reference",
+			file: `{"warnings": []}`,
+			desc: "[[Image(gone.png)]]",
+			text: "1 conversion warning in 1 ticket",
+		},
+		{
+			name: "kept reference in an old export",
+			desc: "[[Image(gone.png)]]",
+			text: "1 conversion warning in 1 ticket",
+		},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			srv, dir := newWikiProject(t, "")
 			if err := os.MkdirAll(filepath.Join(dir, "data", "tickets"), 0o755); err != nil {
 				t.Fatal(err)
+			}
+			if tt.desc != "" {
+				ticket := `{"ID":1,"Attributes":{"description":"` + tt.desc + `"}}`
+				if err := os.WriteFile(filepath.Join(dir, "data", "tickets", "ticket-1.json"), []byte(ticket), 0o644); err != nil {
+					t.Fatal(err)
+				}
 			}
 			if tt.file != "" {
 				if err := os.WriteFile(filepath.Join(dir, "data", "conversion-warnings.json"), []byte(tt.file), 0o644); err != nil {
@@ -66,7 +84,7 @@ func TestExportSummaryConversionWarnings(t *testing.T) {
 				t.Fatalf("status %d", code)
 			}
 			conv, _ := body["conversion"].(map[string]any)
-			if tt.file == "" {
+			if tt.text == "" {
 				if body["conversion"] != nil {
 					t.Errorf("conversion = %v, want null", body["conversion"])
 				}

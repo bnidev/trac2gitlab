@@ -53,6 +53,7 @@ import_options:
   import_wiki: true
   users_file: mappings/users.yaml
   create_users: false
+  assign_owners: false
 
 references:
   enabled: true
@@ -77,6 +78,20 @@ labels:
 | `import_options` | Which phases `trac2gitlab migrate` runs, and the identity mapping |
 | `references` | Ticket/changeset/wiki reference maps |
 | `labels` | Trac field-to-label mapping |
+
+### Assigning ticket owners
+
+By default the importer names the Trac owner at the end of the issue text
+(`Originally owned by ...`) and assigns nobody. To make owners with a GitLab user
+the assignees:
+
+```yaml
+import_options:
+  assign_owners: true
+```
+
+GitLab then emails them about their issues. See
+[Limitations](limitations.md#gitlab-api) for how to prevent that.
 
 ### Skipping wiki pages
 
@@ -120,7 +135,8 @@ Any of `trac_username`, `trac_display_name`, `trac_email`, or `hg_author` can
 match an author string. `confidence` is free text: `manual` for an entry typed by
 a person, `email` for one that `discover --match-gitlab` filled in from an exact
 email match. Several entries may name the same GitLab user. Unresolved authors become an explicit footer and are
-skipped by the author patch pass.
+skipped by the author patch pass. Ticket owners are
+named in the issue text, unless you [assign them](#assigning-ticket-owners).
 
 Validate the mapping with:
 
@@ -134,8 +150,9 @@ trac2gitlab users validate --project-dir projects/my-project --check-gitlab
 - `mappings/hg-changesets.json`: `{"changesets": {"<hg-node>": "<git-sha>"}}`
 - `mappings/wiki-pages.json`: `{"pages": {"Trac Page": "gitlab-slug"}}` (optional)
 
-Missing files are allowed. Ticket references then remain unchanged and
-changeset references are left as-is. `hg-changesets.json` is produced outside
+Missing files are allowed. Every exported ticket keeps its number in GitLab, so
+`trac-tickets.json` is only needed to point a ticket at another issue. Without
+`hg-changesets.json`, changeset references are left as-is. `hg-changesets.json` is produced outside
 trac2gitlab (from an hg→git conversion); the engine only consumes it, and
 changeset references inside notes cannot be corrected after the first import.
 

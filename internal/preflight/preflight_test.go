@@ -7,6 +7,7 @@ import (
 	"testing"
 
 	"github.com/bnidev/trac2gitlab/internal/config"
+	"github.com/bnidev/trac2gitlab/internal/discover"
 	"github.com/bnidev/trac2gitlab/internal/identity"
 	"github.com/bnidev/trac2gitlab/pkg/gitlab"
 )
@@ -179,5 +180,28 @@ func TestCheckGitLabUsersAllFound(t *testing.T) {
 	checkGitLabUsers(report, identity.NewResolver(client, 5), users)
 	if len(report.Notices) != 0 || len(report.Warnings) != 0 || report.GitLabUsers != "✓" {
 		t.Fatalf("all users found must add nothing, got %+v", report)
+	}
+}
+
+func TestCheckOwnerEmails(t *testing.T) {
+	users, err := identity.Parse([]byte("users:\n  bob:\n    trac_username: bob\n    gitlab: bob\n  dora:\n    trac_username: dora\n    action: unresolved\n"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, tc := range []struct {
+		name    string
+		authors []discover.Author
+		want    string
+	}{
+		{"mapped owner", []discover.Author{{Name: "bob", Owned: 3}, {Name: "dora", Owned: 2}}, "mapped owner (3)"},
+		{"nobody gets assigned", []discover.Author{{Name: "bob", Tickets: 1}, {Name: "dora", Owned: 2}, {Name: "erik", Owned: 1}}, ""},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			report := &Report{}
+			checkOwnerEmails(report, &discover.Result{Authors: tc.authors}, users)
+			if got := strings.Join(report.Warnings, "\n"); (tc.want == "") != (got == "") || !strings.Contains(got, tc.want) {
+				t.Fatalf("warnings %q, want %q", got, tc.want)
+			}
+		})
 	}
 }
