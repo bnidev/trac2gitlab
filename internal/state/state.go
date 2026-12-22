@@ -19,12 +19,14 @@ const (
 )
 
 type Phase struct {
-	Status    string   `yaml:"status"`
-	Total     int      `yaml:"total"`
-	Completed int      `yaml:"completed"`
-	Failed    int      `yaml:"failed"`
-	Skipped   int      `yaml:"skipped,omitempty"`
-	Errors    []string `yaml:"errors,omitempty"`
+	Status    string `yaml:"status"`
+	Total     int    `yaml:"total"`
+	Completed int    `yaml:"completed"`
+	Failed    int    `yaml:"failed"`
+	Skipped   int    `yaml:"skipped,omitempty"`
+	// SkipReason says what was skipped and why. Older versions did not record it.
+	SkipReason string   `yaml:"skip_reason,omitempty"`
+	Errors     []string `yaml:"errors,omitempty"`
 }
 
 // Target is the GitLab project a run writes to.
@@ -182,7 +184,7 @@ func (m *Migration) StartPhase(name string) {
 	m.Phases[name] = &Phase{Status: StatusRunning}
 }
 
-func (m *Migration) FinishPhase(name string, total, completed, failed, skipped int, errs []string) {
+func (m *Migration) FinishPhase(name string, total, completed, failed, skipped int, skipReason string, errs []string) {
 	phase := m.Phases[name]
 	if phase == nil {
 		phase = &Phase{}
@@ -192,6 +194,7 @@ func (m *Migration) FinishPhase(name string, total, completed, failed, skipped i
 	phase.Completed = completed
 	phase.Failed = failed
 	phase.Skipped = skipped
+	phase.SkipReason = skipReason
 	phase.Errors = errs
 	if failed > 0 {
 		phase.Status = StatusFailed

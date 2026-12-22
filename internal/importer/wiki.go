@@ -25,7 +25,7 @@ type WikiPageFile struct {
 func ImportWiki(client *gitlab.Client, cfg *config.Config) (Result, error) {
 	var result Result
 
-	refs, err := loadReferences(cfg)
+	refs, err := LoadReferences(cfg)
 	if err != nil {
 		return result, err
 	}

@@ -139,7 +139,9 @@ Wiki links (`wiki:Page`, `[wiki:Page]`, `[wiki:"Page Name#section" Label]`,
 overrides. Missing pages are left alone.
 
 Missing files are allowed: exported tickets keep their number, so `ticket:3`
-becomes `#3`, and changeset references are left as-is. Code is not rewritten.
+becomes `#3`, and changeset references are left as-is. The comments that Trac's
+commit updater added to tickets are only imported when the mapping has their Git
+commit. Code is not rewritten.
 
 ## Labels
 

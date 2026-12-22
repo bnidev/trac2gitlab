@@ -65,7 +65,7 @@ func (m *noteMapping) forTarget(target string) {
 func ImportNotes(client *gitlab.Client, cfg *config.Config) (Result, error) {
 	var result Result
 
-	refs, err := loadReferences(cfg)
+	refs, err := LoadReferences(cfg)
 	if err != nil {
 		return result, err
 	}
@@ -119,41 +119,35 @@ func ImportNotes(client *gitlab.Client, cfg *config.Config) (Result, error) {
 	}
 
 	parsed := make([]ticketWithComments, 0, len(tickets))
+	ticketRecords := make([]map[int]int, 0, len(tickets))
 	for _, data := range tickets {
 		var ticket ticketWithComments
 		if err := json.Unmarshal(data, &ticket); err != nil {
 			return result, fmt.Errorf("parse ticket: %w", err)
 		}
-		parsed = append(parsed, ticket)
-		for _, comment := range ticket.Comments {
-			if comment.Time.IsZero() {
-				continue
-			}
-			if _, ok := CommentBody(comment); ok {
-				result.Total++
-				continue
-			}
-			if skippedContent(comment) {
-				result.Skipped++
-			}
-		}
+		records := noteMap.recordsOf(ticket.ID, ticket.Comments, byTicket[ticket.ID])
+		parsed, ticketRecords = append(parsed, ticket), append(ticketRecords, records)
+		plan := planNotes(refs, ticket.Comments, records)
+		result.Total += len(plan.imported)
+		result.Skipped += plan.leftOut
 	}
+	result.SkipReason = LeftOutText(cfg, result.Skipped)
 
 	done := 0
-	for _, ticket := range parsed {
+	for t, ticket := range parsed {
 		attachmentURL := ticketAttachmentURL(ticket.ID, uploads.index)
 		stored := storedNotes{client: client, projectID: project.ID, issueIID: ticket.ID, loaded: !hasNotes[ticket.ID], attachmentURL: attachmentURL}
-		records := noteMap.recordsOf(ticket.ID, ticket.Comments, byTicket[ticket.ID])
-		for i, comment := range ticket.Comments {
-			if comment.Time.IsZero() {
-				continue
-			}
-			body, ok := CommentBody(comment)
-			if !ok {
-				continue
-			}
+		records := ticketRecords[t]
+		for _, i := range planNotes(refs, ticket.Comments, records).imported {
+			comment := ticket.Comments[i]
 			cfg.ReportProgress(done, result.Total)
 			done++
+			body, ok, _ := CommentBody(refs, comment)
+			if !ok {
+				// Imported when the mapping still had its commit. The note stays.
+				result.Completed++
+				continue
+			}
 
 			key := noteKey(ticket.ID, comment.Time, comment.Author, body)
 			index, known := records[i]
@@ -302,25 +296,31 @@ func (m *noteMapping) byTicket() map[int64][]int {
 // Trac reports times to the second, so ticket, time and author can be the same
 // for several comments, even with the same text. The comment number tells them
 // apart, but attachment descriptions and old comments have none, and Trac does
-// not guarantee that it is unique. So the surest matches choose first.
+// not guarantee that it is unique. So the surest matches choose first. The
+// versions that did not record the number imported no changeset comments, so a
+// numbered one never takes a record without a number.
 func (m *noteMapping) recordsOf(ticketID int64, comments []trac.ChangeLogEntry, candidates []int) map[int]int {
 	found := make(map[int]int, len(candidates))
 	used := make(map[int]bool, len(candidates))
-	for _, matches := range []func(r noteRecord, key, number string) bool{
+	passes := []func(r noteRecord, key, number string) bool{
 		func(r noteRecord, key, number string) bool { return r.Key == key && r.Number == number },
 		func(r noteRecord, _, number string) bool { return r.Number == number && number != "" },
 		func(r noteRecord, key, _ string) bool { return r.Key == key },
 		func(r noteRecord, _, _ string) bool { return r.Number == "" },
-	} {
+	}
+	for pass, matches := range passes {
 		for i, comment := range comments {
 			if len(used) == len(candidates) {
 				return found
 			}
-			body, ok := CommentBody(comment)
+			body, ok := commentText(comment)
 			if _, done := found[i]; done || !ok || comment.Time.IsZero() {
 				continue
 			}
 			key, number := noteKey(ticketID, comment.Time, comment.Author, body), commentNumber(comment)
+			if pass == len(passes)-1 && number != "" && IsChangesetComment(body) {
+				continue
+			}
 			for _, index := range candidates {
 				r := m.Notes[index]
 				if !used[index] && r.CreatedAt.Equal(comment.Time) && r.Author == comment.Author && matches(r, key, number) {
@@ -333,32 +333,72 @@ func (m *noteMapping) recordsOf(ticketID int64, comments []trac.ChangeLogEntry, 
 	return found
 }
 
-// CommentsWithoutNote describes the comments the import has not recorded a note
-// for in the target project.
-func CommentsWithoutNote(cfg *config.Config, target string, tickets []IssueRaw) ([]string, error) {
+// notePlan is what the import does with the comments of a ticket.
+type notePlan struct {
+	imported []int // indexes of the comments that get a note, or have one
+	leftOut  int   // changeset comments without a Git commit
+}
+
+// planNotes applies the rule of CommentBody. A changeset comment that has a note
+// counts as imported, also when the mapping no longer has its commit.
+func planNotes(refs *references.Refs, comments []trac.ChangeLogEntry, records map[int]int) notePlan {
+	var plan notePlan
+	for i, comment := range comments {
+		if comment.Time.IsZero() {
+			continue
+		}
+		_, known := records[i]
+		_, ok, leftOut := CommentBody(refs, comment)
+		switch {
+		case ok || leftOut && known:
+			plan.imported = append(plan.imported, i)
+		case leftOut:
+			plan.leftOut++
+		}
+	}
+	return plan
+}
+
+// NoteCheck compares the comments of the export with the recorded notes.
+type NoteCheck struct {
+	Expected int
+	// Missing describes the comments without a recorded note.
+	Missing []string
+	// LeftOut is the number of changeset comments the import leaves out.
+	LeftOut int
+}
+
+// CheckNotes checks which comments have a note in the target project.
+func CheckNotes(cfg *config.Config, target string, tickets []IssueRaw) (NoteCheck, error) {
+	var check NoteCheck
+	refs, err := LoadReferences(cfg)
+	if err != nil {
+		return check, err
+	}
 	noteMap, err := loadNoteMapping(filepath.Join(cfg.ExportOptions.ExportDir, "trac-notes.json"))
 	if err != nil {
-		return nil, err
+		return check, err
 	}
 	noteMap.forTarget(target)
 	byTicket := noteMap.byTicket()
-	var missing []string
 	for _, ticket := range tickets {
 		id := int64(ticket.ID)
 		records := noteMap.recordsOf(id, ticket.Comments, byTicket[id])
-		for i, comment := range ticket.Comments {
-			_, ok := CommentBody(comment)
-			if _, found := records[i]; found || !ok || comment.Time.IsZero() {
+		plan := planNotes(refs, ticket.Comments, records)
+		check.Expected += len(plan.imported)
+		check.LeftOut += plan.leftOut
+		for _, i := range plan.imported {
+			if _, found := records[i]; found {
 				continue
 			}
-			name := "comment"
+			comment, name := ticket.Comments[i], "comment"
 			if number := commentNumber(comment); number != "" {
 				name += " " + number
 			}
-			missing = append(missing, fmt.Sprintf("%s by %s at %s on issue #%d", name, comment.Author, comment.Time.UTC().Format(time.RFC3339), id))
+			check.Missing = append(check.Missing, fmt.Sprintf("%s by %s at %s on issue #%d", name, comment.Author, comment.Time.UTC().Format(time.RFC3339), id))
 		}
 	}
-	return missing, nil
+	return check, nil
 }
 
 // commentNumber returns the Trac number of a comment, or "".
@@ -498,6 +538,9 @@ func ResolveAuthor(users *identity.Mapping, resolver *identity.Resolver, author 
 	return id, nil
 }
 
+// IsChangesetComment reports whether Trac's commit updater wrote the comment: it
+// adds one to each ticket that a commit message names. The second mark is only
+// in the data of older exports.
 func IsChangesetComment(body string) bool {
 	body = strings.TrimSpace(body)
 	return strings.HasPrefix(body, "In [changeset:") ||
@@ -505,24 +548,45 @@ func IsChangesetComment(body string) bool {
 		strings.Contains(body, `class="changeset"`)
 }
 
-// CommentBody returns the text of a Trac changelog comment entry. Trac puts the
+// commentText returns the text of a Trac changelog comment entry. Trac puts the
 // comment number in OldValue and the text in NewValue; an entry with no text is
 // a field-change marker (e.g. "Description: modified"), not a comment.
-func CommentBody(c trac.ChangeLogEntry) (string, bool) {
+func commentText(c trac.ChangeLogEntry) (string, bool) {
 	if c.NewValue == nil {
 		return "", false
 	}
 	body := strings.TrimSpace(*c.NewValue)
-	if body == "" || IsChangesetComment(body) {
-		return "", false
+	if strings.HasPrefix(body, "In [changeset:") {
+		body = strings.TrimSpace(utils.UnwrapCommitBlock(body))
 	}
-	return body, true
+	return body, body != ""
 }
 
-// skippedContent reports whether a comment entry carries text we deliberately
-// do not migrate: an auto-generated changeset reference.
-func skippedContent(c trac.ChangeLogEntry) bool {
-	return c.NewValue != nil && strings.TrimSpace(*c.NewValue) != "" && IsChangesetComment(*c.NewValue)
+// CommentBody returns the text of a comment and whether the import writes it. A
+// changeset comment is only imported when the mapping has its Git commit;
+// otherwise leftOut is set. Everything that counts comments or looks at their
+// authors uses this rule.
+func CommentBody(refs *references.Refs, c trac.ChangeLogEntry) (body string, ok, leftOut bool) {
+	body, ok = commentText(c)
+	if ok && IsChangesetComment(body) && !refs.HasCommit(body) {
+		return "", false, true
+	}
+	return body, ok, false
+}
+
+// LeftOutText says how many changeset comments are not imported and why, or "".
+func LeftOutText(cfg *config.Config, n int) string {
+	if n == 0 {
+		return ""
+	}
+	comments, reason := "changeset comments", "no Git commit in the mapping"
+	if n == 1 {
+		comments = "changeset comment"
+	}
+	if !cfg.References.Enabled {
+		reason = "references.enabled is false"
+	}
+	return fmt.Sprintf("%d %s not imported: %s", n, comments, reason)
 }
 
 func noteKey(ticketID int64, createdAt time.Time, author, body string) string {

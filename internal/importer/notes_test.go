@@ -16,31 +16,20 @@ func TestCommentBody(t *testing.T) {
 		c    trac.ChangeLogEntry
 		want string
 		ok   bool
+
+		leftOut bool
 	}{
-		{"real comment", trac.ChangeLogEntry{OldValue: str("3"), NewValue: str("Fixed on prod")}, "Fixed on prod", true},
-		{"number-only marker", trac.ChangeLogEntry{OldValue: str("1")}, "", false},
-		{"empty entry", trac.ChangeLogEntry{}, "", false},
-		{"blank text", trac.ChangeLogEntry{NewValue: str("   ")}, "", false},
-		{"changeset ref", trac.ChangeLogEntry{NewValue: str("In [changeset:abc] by x")}, "", false},
+		{"real comment", trac.ChangeLogEntry{OldValue: str("3"), NewValue: str("Fixed on prod")}, "Fixed on prod", true, false},
+		{"number-only marker", trac.ChangeLogEntry{OldValue: str("1")}, "", false, false},
+		{"empty entry", trac.ChangeLogEntry{}, "", false, false},
+		{"blank text", trac.ChangeLogEntry{NewValue: str("   ")}, "", false, false},
+		{"changeset ref", trac.ChangeLogEntry{NewValue: str("In [changeset:abc] by x")}, "", false, true},
 	}
 	for _, tc := range cases {
-		got, ok := CommentBody(tc.c)
-		if got != tc.want || ok != tc.ok {
-			t.Errorf("%s: commentBody = (%q,%v), want (%q,%v)", tc.name, got, ok, tc.want, tc.ok)
+		got, ok, leftOut := CommentBody(nil, tc.c)
+		if got != tc.want || ok != tc.ok || leftOut != tc.leftOut {
+			t.Errorf("%s: CommentBody = (%q,%v,%v), want (%q,%v,%v)", tc.name, got, ok, leftOut, tc.want, tc.ok, tc.leftOut)
 		}
-	}
-}
-
-func TestSkippedContent(t *testing.T) {
-	str := func(s string) *string { return &s }
-	if !skippedContent(trac.ChangeLogEntry{NewValue: str("In [changeset:abc] by x")}) {
-		t.Error("changeset reference should be counted as skipped")
-	}
-	if skippedContent(trac.ChangeLogEntry{OldValue: str("1")}) {
-		t.Error("number-only marker is not skipped content")
-	}
-	if skippedContent(trac.ChangeLogEntry{NewValue: str("a real comment")}) {
-		t.Error("a real comment is not skipped content")
 	}
 }
 
@@ -114,7 +103,7 @@ func TestParseTicketComments(t *testing.T) {
 	if ticket.ID != 1 || len(ticket.Comments) != 1 || ticket.Comments[0].Author != "jdoe" {
 		t.Fatalf("ticket = %+v", ticket)
 	}
-	if body, ok := CommentBody(ticket.Comments[0]); !ok || body != "hello" {
+	if body, ok, _ := CommentBody(nil, ticket.Comments[0]); !ok || body != "hello" {
 		t.Fatalf("commentBody = (%q,%v), want (hello,true)", body, ok)
 	}
 }

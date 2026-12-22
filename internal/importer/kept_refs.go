@@ -42,13 +42,29 @@ var reMacroLink = regexp.MustCompile(`^\[\[(\w+)\]\] changed to a page link`)
 // and any target, and always fits the current export and mappings. A macro that
 // the export already reported as changed to a page link is left out.
 func KeptReferences(cfg *config.Config) ([]trac.ConversionWarning, error) {
-	refs, err := loadReferences(cfg)
+	kept, _, err := checkReferences(cfg)
+	return kept, err
+}
+
+// LinkedCommits returns the Git commits that the imported text links to, sorted.
+func LinkedCommits(cfg *config.Config) ([]string, error) {
+	_, refs, err := checkReferences(cfg)
 	if err != nil {
 		return nil, err
 	}
+	return refs.LinkedCommits(), nil
+}
+
+// checkReferences rewrites the references of all exported text that is imported.
+// It returns those that stay as Trac text, and refs, which knows the others.
+func checkReferences(cfg *config.Config) ([]trac.ConversionWarning, *references.Refs, error) {
+	refs, err := LoadReferences(cfg)
+	if err != nil {
+		return nil, nil, err
+	}
 	exported, _, err := exporter.LoadConversionWarnings(cfg.ExportOptions.ExportDir)
 	if err != nil {
-		return nil, err
+		return nil, nil, err
 	}
 	reported := map[trac.ConversionWarning]bool{}
 	for _, w := range exported {
@@ -80,13 +96,13 @@ func KeptReferences(cfg *config.Config) ([]trac.ConversionWarning, error) {
 	var tickets [][]byte
 	if _, err := os.Stat(ticketsDir); err == nil {
 		if tickets, err = utils.ReadFilesFromDir(ticketsDir, ".json", os.Stderr); err != nil {
-			return nil, fmt.Errorf("read tickets: %w", err)
+			return nil, nil, fmt.Errorf("read tickets: %w", err)
 		}
 	}
 	for _, data := range tickets {
 		var ticket IssueRaw
 		if err := json.Unmarshal(data, &ticket); err != nil {
-			return nil, fmt.Errorf("parse ticket: %w", err)
+			return nil, nil, fmt.Errorf("parse ticket: %w", err)
 		}
 		id := int64(ticket.ID)
 		uploaded := map[string]attachmentRecord{}
@@ -100,7 +116,7 @@ func KeptReferences(cfg *config.Config) ([]trac.ConversionWarning, error) {
 		add(trac.ConversionWarning{Ticket: id, Field: trac.FieldDescription}, ticket.Attributes.Description, text, kept, noAttachment)
 
 		for _, comment := range ticket.Comments {
-			body, ok := CommentBody(comment)
+			body, ok, _ := CommentBody(refs, comment)
 			if !ok || comment.Time.IsZero() {
 				continue
 			}
@@ -115,7 +131,7 @@ func KeptReferences(cfg *config.Config) ([]trac.ConversionWarning, error) {
 
 	pages, err := CollectWikiPages(filepath.Join(cfg.ExportOptions.ExportDir, "wiki"))
 	if err != nil {
-		return nil, err
+		return nil, nil, err
 	}
 	uploaded := map[string]wikiAttachmentRecord{}
 	for name, page := range pages {
@@ -130,12 +146,12 @@ func KeptReferences(cfg *config.Config) ([]trac.ConversionWarning, error) {
 	for name, page := range pages {
 		content, err := os.ReadFile(page.ContentPath)
 		if err != nil {
-			return nil, fmt.Errorf("read wiki page %q: %w", name, err)
+			return nil, nil, fmt.Errorf("read wiki page %q: %w", name, err)
 		}
 		text, kept := resolveWikiAttachmentRefs(string(content), name, uploaded)
 		add(trac.ConversionWarning{Page: name, Version: page.Meta.Version, Field: trac.FieldPage}, string(content), refs.Rewrite(text), kept, "it matches no uploaded attachment of this page")
 	}
-	return exporter.SortWarnings(warnings), nil
+	return exporter.SortWarnings(warnings), refs, nil
 }
 
 // reKeptRef finds Trac references in imported text. Macros (the export reports

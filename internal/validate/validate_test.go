@@ -9,6 +9,7 @@ import (
 	"os"
 	"path/filepath"
 	"reflect"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -22,19 +23,24 @@ import (
 	"github.com/bnidev/trac2gitlab/pkg/trac"
 )
 
-func TestCountComments(t *testing.T) {
+func TestCheckNotesCountsWhatIsImported(t *testing.T) {
 	str := func(s string) *string { return &s }
 	at := time.Date(2022, 11, 22, 16, 37, 2, 0, time.UTC)
 	tickets := []importer.IssueRaw{{
 		Comments: []trac.ChangeLogEntry{
 			{Time: at, OldValue: str("1"), NewValue: str("a real comment")}, // counted
 			{Time: at, OldValue: str("2")},                                  // marker, no text
-			{Time: at, NewValue: str("In [changeset:abc] by x")},            // changeset ref
+			{Time: at, NewValue: str("In [changeset:abc123] by x")},         // changeset without a commit
 			{OldValue: str("3"), NewValue: str("no time")},                  // zero time
 		},
 	}}
-	if got := countComments(tickets); got != 1 {
-		t.Fatalf("countComments = %d, want 1", got)
+	cfg := &config.Config{}
+	cfg.ExportOptions.ExportDir, cfg.ImportOptions.ImportNotes, cfg.References.Enabled = t.TempDir(), true, true
+	report := &Report{}
+	checkNotes(report, nil, cfg, 1, "", tickets)
+	const leftOut = "1 changeset comment not imported: no Git commit in the mapping"
+	if report.Notes.Expected != 1 || report.LeftOut != leftOut || !slices.Equal(report.Warnings, []string{leftOut}) {
+		t.Fatalf("%+v", report)
 	}
 }
 

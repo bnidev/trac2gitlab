@@ -4,9 +4,11 @@ package references
 import (
 	"encoding/json"
 	"fmt"
+	"maps"
 	"net/url"
 	"os"
 	"regexp"
+	"slices"
 	"strconv"
 	"strings"
 	"unicode"
@@ -35,6 +37,7 @@ type Refs struct {
 	baseURL        string
 	projectPath    string
 	unresolvedRefs map[string]struct{}
+	linkedCommits  map[string]struct{}
 }
 
 type ticketFile struct {
@@ -58,6 +61,7 @@ func Load(opts Options) (*Refs, error) {
 		baseURL:        strings.TrimRight(opts.BaseURL, "/"),
 		projectPath:    strings.Trim(opts.ProjectPath, "/"),
 		unresolvedRefs: make(map[string]struct{}),
+		linkedCommits:  make(map[string]struct{}),
 	}
 	if !opts.Enabled {
 		return r, nil
@@ -117,7 +121,9 @@ func loadChangesets(path string, out map[string]string) error {
 		return err
 	}
 	for hg, git := range file.Changesets {
-		out[strings.ToLower(hg)] = git
+		if git = strings.TrimSpace(git); git != "" {
+			out[strings.ToLower(hg)] = git
+		}
 	}
 	return nil
 }
@@ -191,6 +197,8 @@ const Prefixed = `(?i:\b[a-z][\w.+-]*:(?:` +
 // NoPrefix is why a Prefixed reference stays as it is.
 const NoPrefix = "it has a prefix, like a link to another Trac (InterTrac)"
 
+const quoted = `(?:"[^"\n]+"|'[^'\n]+')`
+
 var (
 	// Link targets, URLs, macros the export kept and escaped tickets are never
 	// rewritten.
@@ -208,10 +216,14 @@ var (
 	ticketKeptRe     = regexp.MustCompile("\x00T(\\d+)\x00")
 	changesetBracket = regexp.MustCompile(`(?i)\[changeset:([0-9a-f]{6,40})(?:[ \t]+([^\]\n]+))?\]`)
 	changesetRe      = regexp.MustCompile(`(?i)\bchangeset:([0-9a-f]{6,40})\b`)
-	bracketHashRe    = regexp.MustCompile(`\[([0-9a-f]{6,40})\]`)
-	changesetMarker  = regexp.MustCompile("\x00C(\\d+)\x00")
-	wikiLabelRe      = regexp.MustCompile(`(?i)\[wiki:([^\s\]]+)\s+([^\]]+)\]`)
-	wikiBracketRe    = regexp.MustCompile(`(?i)\[wiki:([^\]]+)\]`)
+	// [changeset:"<rev>/<repository>" label] or changeset:"<rev>". Link targets,
+	// macros and an escaped link match without a group.
+	changesetQuoted = regexp.MustCompile(`(?i)\]\([^)\n]*\)|\[\[[^\]\n]*\]\]|!changeset:` + quoted +
+		`|\[changeset:(` + quoted + `)(?:[ \t]+([^\]\n]+))?\]|\bchangeset:(` + quoted + `)`)
+	bracketHashRe   = regexp.MustCompile(`\[([0-9a-f]{6,40})\]`)
+	changesetMarker = regexp.MustCompile("\x00C(\\d+)\x00")
+	wikiLabelRe     = regexp.MustCompile(`(?i)\[wiki:([^\s\]]+)\s+([^\]]+)\]`)
+	wikiBracketRe   = regexp.MustCompile(`(?i)\[wiki:([^\]]+)\]`)
 	// Link targets, URLs, macros and attachment:file:wiki:Page, a file of that
 	// page, match without a group and stay as they are.
 	wikiPrefixRe = regexp.MustCompile(`(?i)\]\([^)\n]*\)|https?://[^\s<>"]+|\[\[[^\]\n]*\]\]|!wiki:\S+|\battachment:(?:"[^"\n]*"?:|[^\s"]*?:)?wiki:[^\s\]]+|\bwiki:([^\s\]|<>]+)`)
@@ -338,6 +350,19 @@ func (r *Refs) rewriteLocal(text string) string {
 		links = append(links, link)
 		return fmt.Sprintf("\x00C%d\x00", len(links)-1)
 	}
+	text = changesetQuoted.ReplaceAllStringFunc(text, func(m string) string {
+		sub := changesetQuoted.FindStringSubmatch(m)
+		target := sub[1] + sub[3]
+		if target == "" {
+			return m
+		}
+		ref := quotedRevision(target)
+		if link, ok := r.changesetLink(ref, strings.TrimSpace(sub[2])); ok {
+			return protect(link)
+		}
+		r.noteUnresolved(ref)
+		return m
+	})
 	text = changesetBracket.ReplaceAllStringFunc(text, func(m string) string {
 		sub := changesetBracket.FindStringSubmatch(m)
 		ref := sub[1]
@@ -564,6 +589,9 @@ func (r *Refs) changesetLink(ref, label string) (string, bool) {
 	if !ok {
 		return "", false
 	}
+	if r.linkedCommits != nil {
+		r.linkedCommits[sha] = struct{}{}
+	}
 	short := ref[:min(len(ref), 8)]
 	if r.baseURL == "" || r.projectPath == "" {
 		if label != "" {
@@ -582,7 +610,7 @@ func (r *Refs) resolveChangeset(ref string) (string, bool) {
 	if sha, ok := r.changesets[ref]; ok {
 		return sha, true
 	}
-	if len(ref) < 6 {
+	if len(ref) < 6 || len(ref) >= 40 { // too short, or a full hash
 		return "", false
 	}
 	for hg, sha := range r.changesets {
@@ -591,6 +619,43 @@ func (r *Refs) resolveChangeset(ref string) (string, bool) {
 		}
 	}
 	return "", false
+}
+
+// quotedRevision returns the revision in "<rev>/<repository>", with its quotes.
+func quotedRevision(target string) string {
+	rev, _, _ := strings.Cut(target[1:len(target)-1], "/")
+	return strings.TrimSpace(rev)
+}
+
+// HasCommit reports whether Rewrite links the first changeset that text names
+// in brackets, so the mapping has a Git commit for it.
+func (r *Refs) HasCommit(text string) bool {
+	if r == nil {
+		return false
+	}
+	ref, first := "", len(text)
+	for _, re := range []*regexp.Regexp{changesetQuoted, changesetBracket} {
+		for _, m := range re.FindAllStringSubmatchIndex(text, -1) {
+			if m[2] < 0 {
+				continue
+			}
+			if m[0] < first {
+				ref, first = text[m[2]:m[3]], m[0]
+				if re == changesetQuoted {
+					ref = quotedRevision(ref)
+				}
+			}
+			break
+		}
+	}
+	_, ok := r.resolveChangeset(ref)
+	return ok
+}
+
+// LinkedCommits returns the Git commits that the text rewritten so far links
+// to, sorted.
+func (r *Refs) LinkedCommits() []string {
+	return slices.Sorted(maps.Keys(r.linkedCommits))
 }
 
 func (r *Refs) noteUnresolved(ref string) {

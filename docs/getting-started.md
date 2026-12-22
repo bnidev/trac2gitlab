@@ -68,6 +68,23 @@ TRAC_PASSWORD=...
 the environment. Existing environment variables win over `.env`. Secrets never
 go into `migration.yaml`.
 
+## Link the repository (optional)
+
+If commits closed or named tickets, Trac's commit updater added a comment to the
+ticket for each of them. These comments are only imported when trac2gitlab knows
+the Git commit. Skip this step if you do not need them.
+
+1. Convert the repository to Git with a tool of your choice.
+2. Push it to the GitLab project with its commits unchanged. Rewriting them
+   gives them other hashes. Push before you import the tickets: a later push can
+   [close open issues](migration-flow.md#adding-the-changeset-mapping-later).
+3. Save the list of old and new hashes as
+   `projects/my-project/mappings/hg-changesets.json`. See
+   [Changeset mapping](configuration.md#changeset-mapping) for the format and an
+   example.
+
+You can also [add the mapping later](migration-flow.md#adding-the-changeset-mapping-later).
+
 ## Export from Trac
 
 ```bash
@@ -100,7 +117,8 @@ in authors whose email exactly matches a GitLab account; those entries carry
 This is read-only. It writes `projects/my-project/reports/preflight.md` and
 blocks on a role below Owner/Administrator, an unreachable source, or a missing
 `mappings/users.yaml` (written by the previous two steps). It also warns about
-every GitLab username in the mapping that does not exist. To see each identity
+every GitLab username in the mapping that does not exist, and about mapped Git
+commits that are not in the project. To see each identity
 resolved against GitLab:
 
 ```bash

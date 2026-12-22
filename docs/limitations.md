@@ -69,6 +69,8 @@
   changeset references stay as text.
 - A rerun also rewrites the ticket references of comments that an older version
   imported as text, unless the comment was edited in GitLab.
+- Changeset references with quotes work too, with and without the repository
+  name: `[changeset:"1f0c3a5b7d9e/repo" label]`.
 - Changeset references shorter than a full hash resolve to the first matching
   prefix. Use full hashes in the mapping if collisions matter.
 - Wiki links use the slug GitLab gives a page title. Use
@@ -82,6 +84,30 @@
   imported: they stay in the form of the export, such as `[label](Page.md)`.
 - Links in double brackets with a label, such as `[[ticket:12|label]]` and
   `[[changeset:1a2b3c4d5e6f|label]]`, work like the forms in single brackets.
+
+## Changeset comments
+
+Trac's commit updater adds a comment to each ticket that a commit message names:
+`In [changeset:"1f0c3a5b7d9e/repo" ...]:` and the message. Such a comment is only
+imported when the [changeset mapping](configuration.md#changeset-mapping) has a
+Git commit for the changeset. It then keeps its date, author and message, and
+links to the commit.
+
+The others are left out, because they would name commits that do not exist in
+GitLab. Their messages are still in the history of the repository. The
+dry-run, Execute, the wizard and `reports/validation.md` say how many there are:
+`16 changeset comments not imported: no Git commit in the mapping`.
+
+- `validate` counts this as a warning, not as an error.
+- A comment by a person that starts with `In [changeset:...]` is treated the
+  same way. So is one that quotes a whole `#!CommitTicketReference` block, but
+  only in an export made by an older version. A new export makes it a normal
+  comment.
+- With `references.enabled: false`, the mapping is not used, so all changeset
+  comments are left out.
+- Removing a commit from the mapping later does not delete its comment in GitLab.
+- The mapping has no repository names. If several repositories share a revision
+  number, use hashes.
 
 ## Markup conversion
 
@@ -121,7 +147,8 @@ show up before the import, and one that a new mapping resolves is gone.
   a TOC with `titleindex`, `sectionindex` or `from=`, which list other pages,
   or `nofloat`, which makes Trac show nothing.
 - `{{{#!div ...}}}` and `{{{#!span ...}}}` wrappers are removed and their text
-  is kept. Their `style` and `class` attributes are dropped. Other blocks with
+  is kept. Their `style` and `class` attributes are dropped. A
+  `{{{#!CommitTicketReference ...}}}` block becomes its commit message. Other blocks with
   attributes, such as `{{{#!td style="..."}}}`, are kept as they are.
 - `[[Image(file)]]` and `attachment:file` point at the uploaded attachment, in
   descriptions, comments and wiki pages. The forms with quotes

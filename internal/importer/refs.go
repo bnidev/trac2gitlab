@@ -21,7 +21,8 @@ func warnUnresolvedChangesets(refs *references.Refs) {
 	}
 }
 
-func loadReferences(cfg *config.Config) (*references.Refs, error) {
+// LoadReferences loads what the import needs to rewrite Trac references.
+func LoadReferences(cfg *config.Config) (*references.Refs, error) {
 	pages, err := CollectWikiPages(filepath.Join(cfg.ExportOptions.ExportDir, "wiki"))
 	if err != nil {
 		return nil, err
