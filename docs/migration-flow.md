@@ -94,6 +94,11 @@ milestones the migration created, so a rerun can tell them from yours.
 `data/trac-wiki-pages.json` records which Trac page each GitLab wiki page comes
 from, so a rerun never replaces it with another one.
 
+If `trac2gitlab serve` stops while a job runs, the job stops too. The open wizard
+page says after about 6 seconds that it cannot reach trac2gitlab. Start
+`trac2gitlab serve` again: the page then shows what was saved, without a reload.
+After an interrupted Execute, execute again to continue.
+
 `trac2gitlab status --project-dir projects/<name>` prints the current state;
 add `--json` for agents/UI.
 

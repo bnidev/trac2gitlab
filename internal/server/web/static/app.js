@@ -102,10 +102,13 @@ async function errText(res) {
   }
 }
 
+// noResponse is true when fetch got no answer: Chrome, Firefox and Safari word it differently.
+function noResponse(e) {
+  return e instanceof TypeError && /^(Failed to fetch|NetworkError|Load failed)/.test(e.message);
+}
+
 function netMessage(e) {
-  return e instanceof TypeError && e.message === "Failed to fetch"
-    ? "No response. Is trac2gitlab serve still running?"
-    : e.message;
+  return noResponse(e) ? "No response. Is trac2gitlab serve still running?" : e.message;
 }
 
 // busy marks btn busy until fn settles, or until the session ends: an answer
@@ -183,6 +186,7 @@ const app = {
   status: null,
   validation: null,
   job: null,
+  jobTrouble: null, // {title, text} while the running job's state cannot be read
   tested: {trac: null, gitlab: null},
   patchApply: false,
   patchHost: false,
@@ -844,7 +848,8 @@ function liveRun() {
 
 // The running job's phases in the shape of state/migration.yaml phases.
 function jobPhases(job) {
-  return Object.fromEntries(job.steps.map(s => [s.name, {Status: s.status, Total: s.total, Completed: s.done, Failed: s.failed, Skipped: s.skipped, SkipReason: s.skipReason}]));
+  const status = s => app.jobTrouble && s.status === "running" ? "unknown" : s.status;
+  return Object.fromEntries(job.steps.map(s => [s.name, {Status: status(s), Total: s.total, Completed: s.done, Failed: s.failed, Skipped: s.skipped, SkipReason: s.skipReason}]));
 }
 
 // Names the target of a real run; runs from older versions did not record it.
@@ -858,7 +863,9 @@ function renderPlan() {
   const mode = app.status?.DryRun ? "dry-run" : "execute";
   // While a run is going, the table shows that run only, never an earlier one's numbers.
   const live = liveRun();
-  const html = live && !live.steps?.length ? '<div class="empty">' + esc(titleCase(live.kind)) + " running: checking the GitLab target. The phases appear here when they start.</div>"
+  const html = live && app.jobTrouble ? (live.steps?.length ? phaseTable(jobPhases(live), titleCase(live.kind) + ": the last counts this page received", "These counts can be out of date.")
+      : '<div class="empty">No counts received from this ' + esc(live.kind) + ".</div>")
+    : live && !live.steps?.length ? '<div class="empty">' + esc(titleCase(live.kind)) + " running: checking the GitLab target. The phases appear here when they start.</div>"
     : live ? phaseTable(jobPhases(live), live.kind === "execute" ? "Execute running: written to GitLab so far" : "Dry-run running: the plan so far",
       "Live counts from the running job. state/migration.yaml is updated when each phase ends.")
     : names.length ? phaseTable(phases, mode === "dry-run" ? "Last dry-run: the plan, nothing written" : executeTitle(app.status), "From the last " + mode + " in state/migration.yaml")
@@ -921,13 +928,14 @@ function renderJob() {
     logs.forEach(l => { l.textContent = "No job yet."; });
     return;
   }
-  const kind = job.status === "completed" ? "ok" : job.status === "failed" ? "fail" : "run";
-  $("sJob").textContent = titleCase(job.kind) + " " + job.status + (job.startedAt ? " · " + ago(job.startedAt) : "");
+  const trouble = job.status === "running" ? app.jobTrouble : null;
+  const kind = trouble ? "warn" : job.status === "completed" ? "ok" : job.status === "failed" ? "fail" : "run";
+  $("sJob").textContent = titleCase(job.kind) + " " + (trouble ? "state unknown" : job.status) + (job.startedAt ? " · " + ago(job.startedAt) : "");
   logs.forEach(l => { l.textContent = (job.log || []).join("\n") || "…"; l.scrollTop = l.scrollHeight; });
-  const title = titleCase(job.kind) + " " + job.status;
+  const title = trouble ? trouble.title : titleCase(job.kind) + " " + job.status;
   const progress = progressText(job);
-  const detail = job.error || (job.status === "running" ? (progress ? progress + ". " : "Job " + job.id + " is running. ") + (job.waiting ? job.waiting + ". " : "") + "This page updates every 2 seconds." : "Job " + job.id);
-  const bar = progressBar(job);
+  const detail = trouble ? trouble.text : job.error || (job.status === "running" ? (progress ? progress + ". " : "Job " + job.id + " is running. ") + (job.waiting ? job.waiting + ". " : "") + "This page updates every 2 seconds." : "Job " + job.id);
+  const bar = trouble ? "" : progressBar(job);
   if (job.kind === "export") {
     setBanner($("exportVerdict"), kind, title, detail, bar);
     if (job.status !== "running") $("executeVerdict").hidden = true; // it was for the old export
@@ -936,7 +944,8 @@ function renderJob() {
   if (job.kind === "validate") setNote($("valVerdict"), kind, title + ". " + detail);
   if (job.kind === "execute") {
     setNote($("executeVerdict"), kind, title + ". " + detail);
-    if (job.status === "running") setBanner($("executeBanner"), "run", title, detail, bar);
+    if (trouble) $("executeVerdict").hidden = true; // the banner says it; do not announce it twice
+    if (job.status === "running") setBanner($("executeBanner"), kind, title, detail, bar);
   }
   if (job.kind === "dry-run" || job.kind === "execute") renderPlan();
 }
@@ -989,8 +998,56 @@ function renderConversion(conv) {
     "</td><td>" + esc(it.message) + "</td></tr>")).join("");
 }
 
+// clearJobBanners removes what the page says about jobs.
+function clearJobBanners() {
+  setBanner($("exportVerdict"), "", "No export job in this session", "Run the export after the Trac connection tests green.");
+  setBanner($("jobStatus"), "", "No dry-run job in this session", "Run it after preflight to see what Execute will create.");
+  for (const id of ["executeVerdict", "valVerdict"]) $(id).hidden = true;
+}
+
+// renderStoredRuns shows how the last export and dry-run ended according to the
+// project folder, for the kinds the current job does not cover.
+function renderStoredRuns() {
+  const {export: exported, exportProblem} = stepState();
+  if (app.job?.kind !== "export") {
+    if (exportProblem) setBanner($("exportVerdict"), "fail", "The last export is incomplete", "What is missing will not be migrated. Run the export again. " + exportProblem);
+    else if (exported) setBanner($("exportVerdict"), "ok", "Exported to projects/" + app.project + "/data/",
+      "Next, map the authors on the Identities step. Run the export again only to refresh the data.");
+  }
+  if (app.job?.kind !== "dry-run" && app.status?.DryRun && app.status.Status === "running") {
+    setBanner($("jobStatus"), "warn", "The last dry-run was interrupted", "Its plan is incomplete. Run the dry-run again. Nothing was written to GitLab.");
+  }
+}
+
+// reloadProject reads the project again after trac2gitlab restarted: it may use
+// another projects folder now. Unsaved input stays.
+async function reloadProject() {
+  await loadProjects();
+  if (!app.projects.some(p => p.name === app.project)) {
+    throw new Error("trac2gitlab serve runs, but it has no project " + app.project + ". Was it started with another projects folder?");
+  }
+  if (isDirty("trac") || isDirty("gitlab")) app.conn = await apiJSON("/api/project/connection");
+  else await loadConnection();
+  await Promise.all([loadPreflight(), loadUsers(), loadValidation(), refreshWiki(), loadExportCounts()]);
+  app.status = await apiJSON("/api/status");
+}
+
 async function pollJob() {
-  app.job = await apiJSON("/api/job");
+  const before = app.job;
+  const job = await apiJSON("/api/job");
+  // Jobs live in memory: when the running one is gone, trac2gitlab has restarted.
+  const gone = before?.status === "running" && before.startedAt !== job.startedAt;
+  if (gone) await reloadProject();
+  if (app.job !== before) return false; // a newer job or answer came first
+  app.job = job;
+  app.jobTrouble = null;
+  if (gone) {
+    clearJobBanners();
+    renderStoredRuns();
+    if (before.kind === "validate") setNote($("valVerdict"), "warn", "This page received no result from the last validate run. Run validate again.");
+    renderPlan();
+    if (app.step === "execute") renderGate();
+  }
   renderJob();
   if (!app.job || app.job.exists === false || app.job.status !== "running") {
     await refreshStatus();
@@ -1008,19 +1065,45 @@ async function pollJob() {
   return false;
 }
 
+// One failed request can be a hiccup; this many in a row are not.
+const POLL_FAILURES = 3;
+
+// jobTroubleFor says why the running job's state cannot be read, and what to do.
+function jobTroubleFor(e, kind) {
+  const run = {execute: "import", validate: "validation"}[kind] || kind;
+  const advice = kind === "execute"
+    ? "The import may be half done. This page shows its real state when it can read it again. If it was interrupted, execute again to continue."
+    : "The " + run + " may have stopped. This page shows its real state when it can read it again.";
+  return noResponse(e)
+    ? {title: "Cannot reach trac2gitlab", text: netMessage(e) + " If not, start it again. " + advice}
+    : {title: "Cannot read the state of the " + run, text: (e.message || "The answer was an error without a message").replace(/([^.?!])$/, "$1.") + " " + advice};
+}
+
 function startPolling() {
   if (pollTimer) clearInterval(pollTimer);
+  app.jobTrouble = null;
+  let failures = 0;
   const mine = session;
   const timer = pollTimer = setInterval(async () => {
     if (mine !== session) return clearInterval(timer);
     try {
-      if (await pollJob()) {
-        clearInterval(pollTimer);
+      const ended = await pollJob();
+      failures = 0;
+      if (ended) {
+        clearInterval(timer);
         if (app.job?.kind === "validate") await loadValidation();
         await loadProjects();
         renderSteps();
       }
-    } catch { /* keep polling */ }
+    } catch (e) {
+      // Keep polling. Render only a new message, so it is announced once.
+      if (mine !== session || timer !== pollTimer || ++failures < POLL_FAILURES || app.job?.status !== "running") return;
+      const trouble = jobTroubleFor(e, app.job.kind);
+      if (trouble.title + trouble.text === app.jobTrouble?.title + app.jobTrouble?.text) return;
+      app.jobTrouble = trouble;
+      renderJob();
+      updateExecuteButton();
+    }
   }, 2000);
 }
 
@@ -1028,6 +1111,7 @@ async function startRun(path, btn, onError) {
   if (!app.project) return;
   await busy(btn, "Starting…", async () => {
     try {
+      if (app.job?.status === "running") await pollJob(); // it may be gone since the last poll
       const res = await api(path, {method: "POST"});
       if (!res.ok) throw new Error(await errText(res));
       app.job = await res.json();
@@ -1072,7 +1156,7 @@ function updateExecuteButton() {
   const running = app.job && app.job.status === "running";
   const can = st.preflightOk && word && typed === word && !running;
   $("runExecute").disabled = !can;
-  $("execReason").textContent = running ? "A job is running." : !st.preflightOk ? "" : !word ? "Set the GitLab project first." : typed !== word ? "Type " + word + " to unlock." : "";
+  $("execReason").textContent = running ? (app.jobTrouble ? "Waiting for trac2gitlab." : "A job is running.") : !st.preflightOk ? "" : !word ? "Set the GitLab project first." : typed !== word ? "Type " + word + " to unlock." : "";
 }
 
 async function runExecute() {
@@ -1371,9 +1455,8 @@ async function select(name, step, how = "push") {
   $("projectSelect").value = name;
   $("sProject").textContent = "projects/" + name;
   document.querySelectorAll(".pdir").forEach(el => { el.textContent = "projects/" + name + "/"; });
-  for (const id of ["tracTest", "gitlabTest", "executeVerdict", "patchVerdict", "valVerdict"]) $(id).hidden = true;
-  setBanner($("exportVerdict"), "", "No export job in this session", "Run the export after the Trac connection tests green.");
-  setBanner($("jobStatus"), "", "No dry-run job in this session", "Run it after preflight to see what Execute will create.");
+  for (const id of ["tracTest", "gitlabTest", "patchVerdict"]) $(id).hidden = true;
+  clearJobBanners();
   clearPatch();
   $("patchReviewed").checked = false;
   setPatchMode(false);
@@ -1383,15 +1466,7 @@ async function select(name, step, how = "push") {
   try {
     await Promise.all([loadConnection(), loadPreflight(), loadUsers(), refreshStatus(), loadValidation(), loadWiki(), loadExportCounts()]);
     if (!(await pollJob())) startPolling();
-    const problem = stepState().exportProblem;
-    if (problem && !(app.job && app.job.kind === "export")) {
-      setBanner($("exportVerdict"), "fail", "The last export is incomplete", "What is missing will not be migrated. Run the export again. " + problem);
-    }
-    if (stepState().export && !(app.job && app.job.kind === "export")) {
-      setBanner($("exportVerdict"), "ok", "Exported to projects/" + name + "/data/",
-        "Next, map the authors on the Identities step. Run the export again only to refresh the data.");
-      applyPrimaries();
-    }
+    renderStoredRuns();
   } catch (e) {
     setBanner($("verdict"), "fail", "Could not load project", netMessage(e));
   }
