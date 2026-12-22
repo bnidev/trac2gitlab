@@ -61,6 +61,9 @@ cannot preserve them, the migration must not start. There is no
      because `import_options.assign_owners` is on and mapped ticket owners become
      assignees. Ask the user whether to turn off email notifications in the
      GitLab project first, or to turn the setting off; do not decide it yourself.
+   - A `Git commits` warning names commits from `mappings/hg-changesets.json` that
+     the GitLab project does not have. Ask the user to push the converted
+     repository first, or to correct the mapping: links to them lead nowhere.
    - Never invent a GitLab user.
    - Record the decision.
 

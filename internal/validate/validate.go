@@ -47,6 +47,9 @@ type Report struct {
 	// from data/conversion-warnings.json, and the references the importer
 	// keeps. Nil when the file is missing and no reference is kept.
 	Conversion *exporter.ConversionSummary
+	// LeftOut says how many comments the import leaves out and why, "" for none.
+	// It is also one of the warnings.
+	LeftOut string
 	// ExportProblem says why the last export is incomplete, "" when it is not.
 	ExportProblem string
 }
@@ -328,17 +331,20 @@ func checkNotes(report *Report, client *gitlab.Client, cfg *config.Config, proje
 		report.fail("read note mapping: %v", err)
 		return
 	}
-	report.Notes.Expected = countComments(tickets)
+	check, err := importer.CheckNotes(cfg, target, tickets)
+	if err != nil {
+		report.fail("compare comments with notes: %v", err)
+		return
+	}
+	report.Notes.Expected = check.Expected
 	report.Notes.Found = len(noteMap.Notes)
 	if cfg.ImportOptions.ImportNotes {
-		missing, err := importer.CommentsWithoutNote(cfg, target, tickets)
-		if err != nil {
-			report.fail("read note mapping: %v", err)
-			return
-		}
-		for _, comment := range missing {
+		for _, comment := range check.Missing {
 			report.Notes.Failed++
 			report.fail("%s has no note; rerun the import", comment)
+		}
+		if report.LeftOut = importer.LeftOutText(cfg, check.LeftOut); report.LeftOut != "" {
+			report.warn("%s", report.LeftOut)
 		}
 	}
 
@@ -564,21 +570,6 @@ func loadAttachmentMap(path, target string) (*attachmentMap, error) {
 	}
 	mapping.Attachments, _ = importer.SplitByTarget(mapping.Attachments, target, func(r attachmentRecord) string { return r.Target })
 	return &mapping, nil
-}
-
-func countComments(tickets []importer.IssueRaw) int {
-	count := 0
-	for _, ticket := range tickets {
-		for _, comment := range ticket.Comments {
-			if comment.Time.IsZero() {
-				continue
-			}
-			if _, ok := importer.CommentBody(comment); ok {
-				count++
-			}
-		}
-	}
-	return count
 }
 
 func closeEnough(got *time.Time, want time.Time) bool {

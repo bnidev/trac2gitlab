@@ -820,6 +820,7 @@ function phaseTable(phases, title, footer) {
       const n0 = v => '<td class="num' + (v ? "" : " dim") + '">' + (v || 0).toLocaleString() + "</td>";
       return '<tr class="' + (k === "fail" ? "fail" : "") + '"><td><b style="font-weight:500">' + esc(titleCase(n)) + "</b>" +
         (p.Errors && p.Errors.length ? '<div class="muted small">' + esc(p.Errors.slice(0, 2).join(" · ")) + (p.Errors.length > 2 ? " · +" + (p.Errors.length - 2) + " more" : "") + "</div>" : "") +
+        (p.SkipReason ? '<div class="muted small">' + esc(p.SkipReason) + "</div>" : "") +
         "</td>" + n0(p.Total) + n0(p.Completed) + n0(p.Skipped) + n0(p.Failed) + "<td>" + pill(titleCase(p.Status || "pending"), k) + "</td></tr>";
     }).join("") + '</tbody></table><div class="muted small" style="padding:10px 20px;border-top:1px solid var(--line)">' + footer + "</div>";
 }
@@ -832,7 +833,7 @@ function liveRun() {
 
 // The running job's phases in the shape of state/migration.yaml phases.
 function jobPhases(job) {
-  return Object.fromEntries(job.steps.map(s => [s.name, {Status: s.status, Total: s.total, Completed: s.done, Failed: s.failed, Skipped: s.skipped}]));
+  return Object.fromEntries(job.steps.map(s => [s.name, {Status: s.status, Total: s.total, Completed: s.done, Failed: s.failed, Skipped: s.skipped, SkipReason: s.skipReason}]));
 }
 
 // Names the target of a real run; runs from older versions did not record it.
@@ -936,12 +937,25 @@ async function loadExportCounts() {
     app.exportSum = sum;
     renderPlan();
     renderConversion(sum.exists ? sum.conversion : null);
+    renderChangesets(sum.exists ? sum.changesets : null);
     if (!sum.exists) { el.hidden = true; return; }
     el.textContent = "Exported: " + sum.tickets + " tickets, " + sum.comments + " comments, " +
       sum.attachments + " attachments, " + sum.wikiPages + " wiki pages" +
       (sum.wikiExcluded ? " (" + sum.wikiExcluded + " more excluded)" : "") + ".";
     el.hidden = false;
-  } catch { el.hidden = true; renderConversion(null); }
+  } catch { el.hidden = true; renderConversion(null); renderChangesets(null); }
+}
+
+// renderChangesets shows how many comments of Trac's commit updater have a Git
+// commit, what happens to the others, and where a missing mapping belongs.
+function renderChangesets(c) {
+  const el = $("changesetInfo"), total = c ? c.imported + c.leftOut : 0;
+  el.hidden = !total;
+  if (!total) return;
+  const text = total + (total === 1 ? " changeset comment, " : " changeset comments, ") + c.imported + " with a Git commit in the mapping. " + (c.text ? c.text + ". " : "");
+  el.innerHTML = icon("info") + "<span>" + esc(text) +
+    (c.missingFile ? "To import them, save the mapping as <code>" + esc(c.missingFile) + "</code> in the project directory. " : "") +
+    (c.leftOut ? '<a href="https://bnidev.github.io/trac2gitlab/configuration#changeset-mapping" target="_blank" rel="noopener">How to build the mapping</a>' : "") + "</span>";
 }
 
 // renderConversion shows the export's conversion warnings: the count, and the

@@ -41,8 +41,16 @@ func (s *Server) handleExportSummary(w http.ResponseWriter, r *http.Request) {
 		summary := exporter.Summarize(warnings)
 		conversion = &summary
 	}
+	_, err = os.Stat(cfg.References.ChangesetsFile)
 	writeJSON(w, map[string]any{
-		"conversion":   conversion,
+		"conversion": conversion,
+		"changesets": map[string]any{
+			"imported": res.ChangesetsImported,
+			"leftOut":  res.ChangesetsLeftOut,
+			"text":     importer.LeftOutText(&cfg, res.ChangesetsLeftOut),
+			// Where to put the mapping, "" when it is there or not used.
+			"missingFile": missingFile(&cfg, err),
+		},
 		"exists":       true,
 		"tickets":      res.Tickets,
 		"comments":     res.Comments,
@@ -50,4 +58,17 @@ func (s *Server) handleExportSummary(w http.ResponseWriter, r *http.Request) {
 		"wikiPages":    res.WikiPages,
 		"wikiExcluded": res.WikiExcluded,
 	})
+}
+
+// missingFile returns the path of the changeset mapping, relative to the project
+// where possible, if statErr says that there is no such file.
+func missingFile(cfg *config.Config, statErr error) string {
+	path := cfg.References.ChangesetsFile
+	if !cfg.References.Enabled || !os.IsNotExist(statErr) {
+		return ""
+	}
+	if rel, err := filepath.Rel(cfg.ProjectDir, path); err == nil && filepath.IsLocal(rel) {
+		return filepath.ToSlash(rel)
+	}
+	return path
 }

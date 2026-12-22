@@ -34,6 +34,9 @@ func validateCmd(ctx *app.AppContext) *cobra.Command {
 			fmt.Printf("Validation: %s\n", report.Verdict())
 			fmt.Printf("  issues:      %d found / %d expected\n", report.Issues.Found, report.Issues.Expected)
 			fmt.Printf("  notes:       %d found / %d expected\n", report.Notes.Found, report.Notes.Expected)
+			if report.LeftOut != "" {
+				fmt.Printf("               %s\n", report.LeftOut)
+			}
 			fmt.Printf("  attachments: %d found / %d expected\n", report.Attachments.Found, report.Attachments.Expected)
 			fmt.Printf("  wiki:        %d found / %d expected\n", report.Wiki.Found, report.Wiki.Expected)
 			if report.Conversion != nil {

@@ -64,6 +64,8 @@ phases:
     total: 20
     completed: 17
     failed: 3
+    skipped: 16
+    skip_reason: "16 changeset comments not imported: no Git commit in the mapping"
     errors:
       - "..."
 ```
@@ -90,6 +92,19 @@ from, so a rerun never replaces it with another one.
 
 `trac2gitlab status --project-dir projects/<name>` prints the current state;
 add `--json` for agents/UI.
+
+## Adding the changeset mapping later
+
+[Changeset comments](limitations.md#changeset-comments) without a Git commit are
+left out. To import them after a first Execute:
+
+1. Push the converted repository and save
+   [`mappings/hg-changesets.json`](configuration.md#changeset-mapping).
+2. Run `discover --write-users mappings/users.yaml` again. People who only wrote
+   commits can be new authors.
+3. Run `preflight`. It warns about mapped commits that the project does not have.
+4. Run `migrate --execute` again. It adds only the missing comments.
+5. Run `patch` again for their authors, then `validate`.
 
 ## Author patch
 

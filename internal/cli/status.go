@@ -100,6 +100,9 @@ func printPhases(run *state.Migration) {
 				line += fmt.Sprintf("  failed=%d", phase.Failed)
 			}
 			fmt.Println(line)
+			if phase.SkipReason != "" {
+				fmt.Printf("    skipped: %s\n", phase.SkipReason)
+			}
 			if len(phase.Errors) > 0 {
 				fmt.Printf("    error: %s\n", phase.Errors[0])
 				if len(phase.Errors) > 1 {

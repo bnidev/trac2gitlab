@@ -98,6 +98,7 @@ func Run(cfg *config.Config) *Report {
 			resolver = identity.NewResolver(client, project.ID)
 			emailsEnabled = project.EmailsEnabled
 			checkGitLabRole(report, client, project.ID)
+			checkCommits(report, client, project.ID, cfg)
 			issues, err := client.ListProjectIssues(project.ID)
 			if err != nil {
 				report.fail("list target issues: %v", err)
@@ -192,6 +193,38 @@ func checkOwnerEmails(report *Report, result *discover.Result, users *identity.M
 	if owned > 0 {
 		report.notice("Notification emails", "tickets with a mapped owner (%d) get assigned, and GitLab emails the assignees about each issue and its comments. To prevent that, turn off email notifications in the GitLab project settings during the migration, or set import_options.assign_owners to false", owned)
 	}
+}
+
+// maxCommits limits the commits preflight looks up, one request each.
+const maxCommits = 500
+
+// checkCommits warns about Git commits that the imported text will link to but
+// the GitLab project does not have. A repository that was not pushed yet lacks
+// all of them.
+func checkCommits(report *Report, client *gitlab.Client, projectID any, cfg *config.Config) {
+	const name = "Git commits"
+	commits, err := importer.LinkedCommits(cfg)
+	if err != nil {
+		report.notice(name, "could not check the links to Git commits: %v", err)
+		return
+	}
+	checked := commits[:min(len(commits), maxCommits)]
+	missing, err := client.MissingCommits(projectID, checked)
+	if err != nil {
+		report.notice(name, "could not look up the mapped Git commits in GitLab, so they are not verified: %v", err)
+		return
+	}
+	if len(missing) == 0 {
+		return
+	}
+	of := fmt.Sprintf("%d of %d", len(missing), len(checked))
+	if len(checked) < len(commits) {
+		of += fmt.Sprintf(" checked, %d in total", len(commits))
+	}
+	for i, sha := range missing {
+		missing[i] = sha[:min(len(sha), 12)]
+	}
+	report.notice(name, "mapped commits not found in the GitLab project (%s): %s. Links to them would lead nowhere; push the converted repository with its commits unchanged, or correct the changeset mapping", of, firstTen(missing))
 }
 
 func firstTen(names []string) string {

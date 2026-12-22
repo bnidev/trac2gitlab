@@ -38,6 +38,8 @@ type Step struct {
 	Total   int    `json:"total"`
 	Failed  int    `json:"failed,omitempty"`
 	Skipped int    `json:"skipped,omitempty"`
+	// SkipReason says what was skipped and why.
+	SkipReason string `json:"skipReason,omitempty"`
 }
 
 func (p *Progress) emit(format string, args ...any) {
@@ -305,8 +307,8 @@ func Migrate(cfg *config.Config, progress *Progress) (*state.Migration, error) {
 			result.Failed = 1
 			result.Errors = append(result.Errors, err.Error())
 		}
-		run.FinishPhase(p.name, result.Total, result.Completed, result.Failed, result.Skipped, result.Errors)
-		progress.step(Step{Name: p.name, Status: run.Phases[p.name].Status, Done: result.Completed, Total: result.Total, Failed: result.Failed, Skipped: result.Skipped})
+		run.FinishPhase(p.name, result.Total, result.Completed, result.Failed, result.Skipped, result.SkipReason, result.Errors)
+		progress.step(Step{Name: p.name, Status: run.Phases[p.name].Status, Done: result.Completed, Total: result.Total, Failed: result.Failed, Skipped: result.Skipped, SkipReason: result.SkipReason})
 		switch {
 		case err != nil:
 			failed = true
@@ -317,12 +319,15 @@ func Migrate(cfg *config.Config, progress *Progress) (*state.Migration, error) {
 			slog.Warn("Phase completed with errors", "phase", p.name, "failed", result.Failed)
 		}
 		if result.Skipped > 0 {
-			slog.Warn("Phase skipped content", "phase", p.name, "skipped", result.Skipped)
+			slog.Warn("Phase skipped content", "phase", p.name, "skipped", result.Skipped, "reason", result.SkipReason)
 		}
 		if err := run.Save(statePath); err != nil {
 			return run, err
 		}
 		progress.emit("phase %s: %d/%d completed, %d failed, %d skipped", p.name, result.Completed, result.Total, result.Failed, result.Skipped)
+		if result.SkipReason != "" {
+			progress.emit("%s", result.SkipReason)
+		}
 	}
 
 	run.Finish(failed)

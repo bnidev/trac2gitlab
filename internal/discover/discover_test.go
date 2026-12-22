@@ -23,7 +23,7 @@ func TestRun(t *testing.T) {
 	if err := os.MkdirAll(filepath.Join(dir, "wiki"), 0755); err != nil {
 		t.Fatal(err)
 	}
-	ticket := `{"ID":1,"Attributes":{"reporter":"jdoe","owner":"jane","description":"x","status":"closed"},"Comments":[{"Time":"2022-11-22T16:37:02Z","Author":"jdoe","Field":"comment","OldValue":"hi"}],"Attachments":[]}`
+	ticket := `{"ID":1,"Attributes":{"reporter":"jdoe","owner":"jane","description":"x","status":"closed"},"Comments":[{"Time":"2022-11-22T16:37:02Z","Author":"jdoe","Field":"comment","OldValue":"1","NewValue":"hi"}],"Attachments":[]}`
 	if err := os.WriteFile(filepath.Join(dir, "tickets", "ticket-1.json"), []byte(ticket), 0644); err != nil {
 		t.Fatal(err)
 	}

@@ -300,8 +300,10 @@ const wrapperGone = "\x00"
 // unwrapBlocks removes {{{#!div ...}}} and {{{#!span ...}}} wrappers and keeps
 // their content. Their attributes (style, class) have no Markdown form and are
 // dropped with a warning. Blocks are counted line by line, so code and other
-// blocks inside a wrapper, and wrappers inside code, stay as they are. Another
-// block with attributes, such as {{{#!td style="..."}}}, is kept with a warning.
+// blocks inside a wrapper, and wrappers inside code, stay as they are.
+// {{{#!CommitTicketReference ...}}}, which Trac's commit updater writes, holds a
+// commit message: its attributes repeat the link before it. Another block with
+// attributes, such as {{{#!td style="..."}}}, is kept with a warning.
 func unwrapBlocks(input string, warn func(string, ...any)) string {
 	if !strings.Contains(input, "#!") {
 		return input
@@ -327,8 +329,8 @@ func unwrapBlocks(input string, warn func(string, ...any)) string {
 			name = "" // a one-line block: {{{#!div text}}}
 		}
 		switch {
-		case name != "" && !inCode && (name == "div" || name == "span"):
-			if attrs = strings.TrimSpace(attrs); attrs != "" {
+		case name != "" && !inCode && (name == "div" || name == "span" || name == commitBlock):
+			if attrs = strings.TrimSpace(attrs); attrs != "" && name != commitBlock {
 				warn("#!%s attributes dropped, content kept: %s", name, attrs)
 			}
 			for ; i <= next; i++ {
@@ -354,6 +356,26 @@ func unwrapBlocks(input string, warn func(string, ...any)) string {
 		}
 	}
 	return dropWrapperLines(lines)
+}
+
+const commitBlock = "CommitTicketReference"
+
+var (
+	reCommitBlock  = regexp.MustCompile(`(?s)^(.*?)\n[ \t]*{{{\s*#!` + commitBlock + `[^\n]*\n(.*)\n[ \t]*}}}\s*$`)
+	reCommitFenced = regexp.MustCompile("(?s)^(.*?)\n[ \t]*`{3,}\n#!" + commitBlock + "[^\n]*\n(.*)\n[ \t]*`{3,}\\s*$")
+)
+
+// UnwrapCommitBlock gives a comment of Trac's commit updater, as an older export
+// wrote it, the form of a new one. It kept the block around the message: with a
+// converted message, or in a fence with the Trac text.
+func UnwrapCommitBlock(text string) string {
+	if m := reCommitBlock.FindStringSubmatch(text); m != nil {
+		return m[1] + "\n\n" + m[2]
+	}
+	if m := reCommitFenced.FindStringSubmatch(text); m != nil {
+		return m[1] + "\n\n" + TracToMarkdown(m[2])
+	}
+	return text
 }
 
 // opensBlock reports whether a {{{ on the line is left open at its end.

@@ -11,7 +11,7 @@ func TestStateRoundTrip(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "state", "migration.yaml")
 	m := New(true)
 	m.StartPhase("issues")
-	m.FinishPhase("issues", 11, 10, 1, 0, []string{"issue #4 failed"})
+	m.FinishPhase("issues", 11, 10, 1, 0, "", []string{"issue #4 failed"})
 	m.Finish(true)
 	if err := m.Save(path); err != nil {
 		t.Fatalf("save: %v", err)
@@ -46,7 +46,7 @@ func TestLoadMissingState(t *testing.T) {
 func TestFinishPhaseSuccess(t *testing.T) {
 	m := New(false)
 	m.StartPhase("wiki")
-	m.FinishPhase("wiki", 3, 3, 0, 0, nil)
+	m.FinishPhase("wiki", 3, 3, 0, 0, "", nil)
 	if m.Phases["wiki"].Status != StatusCompleted {
 		t.Fatalf("phase = %+v", m.Phases["wiki"])
 	}
@@ -55,9 +55,17 @@ func TestFinishPhaseSuccess(t *testing.T) {
 func TestFinishPhaseSkipped(t *testing.T) {
 	m := New(false)
 	m.StartPhase("notes")
-	m.FinishPhase("notes", 25, 25, 0, 16, nil)
-	if got := m.Phases["notes"].Skipped; got != 16 {
-		t.Fatalf("skipped = %d, want 16", got)
+	m.FinishPhase("notes", 25, 25, 0, 16, "why", nil)
+	path := filepath.Join(t.TempDir(), "migration.yaml")
+	if err := m.Save(path); err != nil {
+		t.Fatal(err)
+	}
+	m, err := Load(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := m.Phases["notes"]; got.Skipped != 16 || got.SkipReason != "why" {
+		t.Fatalf("phase = %+v, want 16 skipped and why", got)
 	}
 }
 
@@ -67,7 +75,7 @@ func TestBeginKeepsLastExecute(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "migration.yaml")
 	real := Begin(&Migration{Phases: map[string]*Phase{}}, false)
 	real.StartPhase("issues")
-	real.FinishPhase("issues", 5, 5, 0, 0, nil)
+	real.FinishPhase("issues", 5, 5, 0, 0, "", nil)
 	real.Finish(false)
 	if err := real.Save(path); err != nil {
 		t.Fatal(err)
@@ -79,7 +87,7 @@ func TestBeginKeepsLastExecute(t *testing.T) {
 	}
 	dry := Begin(saved, true)
 	dry.StartPhase("issues")
-	dry.FinishPhase("issues", 9, 9, 0, 0, nil)
+	dry.FinishPhase("issues", 9, 9, 0, 0, "", nil)
 	dry.Finish(false)
 	if err := dry.Save(path); err != nil {
 		t.Fatal(err)

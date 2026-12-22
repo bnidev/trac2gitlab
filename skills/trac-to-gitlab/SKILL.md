@@ -13,7 +13,8 @@ engine does that.
 - `mappings/users.yaml` passed `trac2gitlab users validate --check-gitlab`.
 - `projects/<name>/migration.yaml` and `.env` are present.
 - Optional: `mappings/hg-changesets.json` is present if changeset references
-  should point at Git commits. It is produced outside this tool (an hg→git
+  should point at Git commits. The comments of Trac's commit updater are only
+  imported when it has their commit. It is produced outside this tool (an hg→git
   conversion); trac2gitlab only consumes it.
 - The target project is fresh, or the user explicitly accepted the offset.
 
@@ -46,7 +47,9 @@ Do not start if preflight is `BLOCKED` or `NOT READY`.
    ```bash
    trac2gitlab status --project-dir projects/<name> --json
    ```
-   Present the per-phase counts and first errors. A dry-run with failures must
+   Present the per-phase counts, first errors, and `SkipReason`: it says how many
+   changeset comments are left out and why. The user should decide that
+   knowingly, before Execute. A dry-run with failures must
    be fixed before executing.
 
 4. **Confirm.** Ask explicitly: write these counted objects to GitLab? Do not

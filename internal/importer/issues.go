@@ -23,10 +23,11 @@ type Result struct {
 	Total     int
 	Completed int
 	Failed    int
-	// Skipped counts content deliberately left out (e.g. auto-generated
-	// changeset references), so it is reported rather than dropped silently.
-	Skipped int
-	Errors  []string
+	// Skipped counts content deliberately left out, and SkipReason says what and
+	// why, so it is reported rather than dropped silently.
+	Skipped    int
+	SkipReason string
+	Errors     []string
 }
 
 func (r *Result) fail(err error) {
@@ -37,7 +38,7 @@ func (r *Result) fail(err error) {
 func ImportIssues(client *gitlab.Client, config *config.Config) (Result, error) {
 	var result Result
 
-	refs, err := loadReferences(config)
+	refs, err := LoadReferences(config)
 	if err != nil {
 		return result, err
 	}

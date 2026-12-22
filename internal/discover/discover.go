@@ -31,9 +31,14 @@ type Author struct {
 }
 
 type Result struct {
-	Tickets   int `json:"tickets"`
-	Comments  int `json:"comments"`
-	WikiPages int `json:"wiki_pages"`
+	Tickets int `json:"tickets"`
+	// Comments counts what the import writes. ChangesetsImported is the part of
+	// it that Trac's commit updater wrote; ChangesetsLeftOut are its comments
+	// without a Git commit in the mapping.
+	Comments           int `json:"comments"`
+	ChangesetsImported int `json:"changeset_comments_imported"`
+	ChangesetsLeftOut  int `json:"changeset_comments_left_out"`
+	WikiPages          int `json:"wiki_pages"`
 	// WikiExcluded counts exported pages skipped by wiki_exclude and
 	// wiki_exclude_authors. They are not migrated, so their authors are not
 	// discovered.
@@ -60,6 +65,10 @@ func Run(cfg *config.Config) (*Result, error) {
 		apply(a)
 	}
 
+	refs, err := importer.LoadReferences(cfg)
+	if err != nil {
+		return nil, err
+	}
 	files, err := utils.ReadFilesFromDir(filepath.Join(cfg.ExportOptions.ExportDir, "tickets"), ".json", os.Stderr)
 	if err != nil {
 		return nil, fmt.Errorf("read tickets: %w", err)
@@ -77,12 +86,18 @@ func Run(cfg *config.Config) (*Result, error) {
 			add(attachment.Author, func(a *Author) { a.Attachments++ })
 		}
 		for _, comment := range ticket.Comments {
-			if comment.OldValue == nil || comment.Time.IsZero() {
+			if comment.Time.IsZero() {
 				continue
 			}
-			body := strings.TrimSpace(*comment.OldValue)
-			if body == "" || importer.IsChangesetComment(body) {
+			body, ok, leftOut := importer.CommentBody(refs, comment)
+			if leftOut {
+				result.ChangesetsLeftOut++
+			}
+			if !ok {
 				continue
+			}
+			if importer.IsChangesetComment(body) {
+				result.ChangesetsImported++
 			}
 			result.Comments++
 			add(comment.Author, func(a *Author) { a.Comments++ })

@@ -155,10 +155,49 @@ trac2gitlab users validate --project-dir projects/my-project --check-gitlab
 - `mappings/wiki-pages.json`: `{"pages": {"Trac Page": "gitlab-slug"}}` (optional)
 
 Missing files are allowed. Every exported ticket keeps its number in GitLab, so
-`trac-tickets.json` is only needed to point a ticket at another issue. Without
-`hg-changesets.json`, changeset references are left as-is. `hg-changesets.json` is produced outside
-trac2gitlab (from an hg→git conversion); the engine only consumes it, and
-changeset references inside notes cannot be corrected after the first import.
+`trac-tickets.json` is only needed to point a ticket at another issue.
+
+### Changeset mapping
+
+`mappings/hg-changesets.json` names the Git commit of each Trac changeset:
+
+```json
+{
+  "changesets": {
+    "1f0c3a5b7d9e2f4a6b8c0d1e3f5a7b9c1d2e4f60": "0a1b2c3d4e5f60718293a4b5c6d7e8f901234567"
+  }
+}
+```
+
+The keys are the revisions as Trac knows them, the values are full Git hashes.
+trac2gitlab does not convert repositories and does not care which tool made the
+file. With it:
+
+- Changeset references, such as `changeset:1f0c3a5b7d9e`, become links to the
+  commit.
+- The comments that Trac's commit updater added to tickets are imported, with a
+  link to the commit. Without a Git commit in the mapping, such a comment is
+  [left out](limitations.md#changeset-comments).
+
+Without the file, changeset references stay as text. References in comments that
+are already imported are not corrected when you add or change the file.
+
+For example, [hg-fast-export](https://github.com/frej/fast-export) converts a
+Mercurial repository and keeps the hashes in two files. This script builds the
+mapping from them. Run it in the converted Git repository, again after each
+incremental conversion:
+
+```bash
+awk '
+  BEGIN           { printf "{\"changesets\": {" }
+  NR == FNR       { git[substr($1, 2)] = $2; next }
+  ($2 + 1) in git { printf "%s\n  \"%s\": \"%s\"", (n++ ? "," : ""), substr($1, 2), git[$2 + 1] }
+  END             { print "\n}}" }
+' .git/hg2git-marks .git/hg2git-mapping > hg-changesets.json
+```
+
+Then copy `hg-changesets.json` to `mappings/` in the project directory. The
+hashes are only right as long as nobody rewrites the converted commits.
 
 ## Labels
 

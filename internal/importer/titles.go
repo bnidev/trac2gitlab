@@ -30,7 +30,7 @@ func shortTitle(title string) string {
 
 // LongTitles returns the exported tickets whose title has to be shortened.
 func LongTitles(cfg *config.Config) ([]int, error) {
-	refs, err := loadReferences(cfg)
+	refs, err := LoadReferences(cfg)
 	if err != nil {
 		return nil, err
 	}
