@@ -2,6 +2,7 @@ package validate
 
 import (
 	"encoding/json"
+	"fmt"
 	"io"
 	"net/http"
 	"net/http/httptest"
@@ -423,6 +424,78 @@ func TestCheckWikiAttachments(t *testing.T) {
 			if len(report.Errors) > 0 || !reflect.DeepEqual(report.Attachments, tt.want) || (len(report.Warnings) > 0) != tt.warns {
 				t.Errorf("attachments = %+v, want %+v; warnings = %v, want any: %v; errors = %v",
 					report.Attachments, tt.want, report.Warnings, tt.warns, report.Errors)
+			}
+		})
+	}
+}
+
+func TestCheckWikiPages(t *testing.T) {
+	const ann, bob = "text\n\n---\n_Originally by ann (Trac version 1)_\n", "text\n\n---\n_Originally by bob (Trac version 1)_\n"
+	const record = `{"pages":[{"page":"My-Page","slug":"My-Page","target":"1"}]}`
+	for _, tt := range []struct {
+		name    string
+		pages   map[string]string // page to author
+		exclude []string
+		wikis   []*gitlab.Wiki
+		record  string
+		failed  int
+		errors  []string
+	}{
+		{name: "found", pages: map[string]string{"My Page": "ann"}, wikis: []*gitlab.Wiki{{Slug: "My-Page", Content: ann}}},
+		{name: "edited in GitLab", pages: map[string]string{"My Page": "ann"}, wikis: []*gitlab.Wiki{{Slug: "My-Page", Content: "new"}}},
+		{name: "missing", pages: map[string]string{"My Page": "ann"}, failed: 1, errors: []string{`"My Page" not found`}},
+		{name: "excluded", pages: map[string]string{"My Page": "ann"}, exclude: []string{"My*"}},
+		{name: "overwritten, footer tells", pages: map[string]string{"My Page": "ann", "My-Page": "bob"},
+			wikis: []*gitlab.Wiki{{Slug: "My-Page", Content: bob}}, failed: 1, errors: []string{`"My Page" not found`}},
+		{name: "overwritten, same footer", pages: map[string]string{"My Page": "ann", "My-Page": "ann"},
+			wikis: []*gitlab.Wiki{{Slug: "My-Page", Content: ann}}, failed: 2, errors: []string{`"My Page" may be missing`, `"My-Page" may be missing`}},
+		{name: "only the case differs", pages: map[string]string{"Start": "ann", "start": "ann"},
+			wikis: []*gitlab.Wiki{{Slug: "Start", Content: ann}}, failed: 1, errors: []string{`"start" not found`}},
+		{name: "imported page excluded later", pages: map[string]string{"My Page": "ann", "My-Page": "ann"}, exclude: []string{"My-Page"}, record: record,
+			wikis: []*gitlab.Wiki{{Slug: "My-Page", Content: ann}}, failed: 1, errors: []string{`"My Page" not found`}},
+		{name: "other page excluded", pages: map[string]string{"My Page": "ann", "My-Page": "ann"}, exclude: []string{"My Page"}, record: record,
+			wikis: []*gitlab.Wiki{{Slug: "My-Page", Content: ann}}},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+				w.Header().Set("Content-Type", "application/json")
+				_ = json.NewEncoder(w).Encode(append([]*gitlab.Wiki{}, tt.wikis...))
+			}))
+			t.Cleanup(srv.Close)
+			dir := t.TempDir()
+			cfg := &config.Config{}
+			cfg.GitLab.BaseURL, cfg.GitLab.APIPath = srv.URL, "/api/v4"
+			cfg.ExportOptions.ExportDir, cfg.ExportOptions.WikiExclude = dir, tt.exclude
+			if err := os.Mkdir(filepath.Join(dir, "wiki"), 0o755); err != nil {
+				t.Fatal(err)
+			}
+			write := func(name, body string) {
+				if err := os.WriteFile(filepath.Join(dir, name), []byte(body), 0o644); err != nil {
+					t.Fatal(err)
+				}
+			}
+			i := 0
+			for name, author := range tt.pages {
+				i++
+				write(fmt.Sprintf("wiki/%d.v1.json", i), fmt.Sprintf(`{"name":%q,"version":1,"author":%q}`, name, author))
+			}
+			if tt.record != "" {
+				write("trac-wiki-pages.json", tt.record)
+			}
+			client, err := gitlab.NewGitLabClient(cfg)
+			if err != nil {
+				t.Fatal(err)
+			}
+			report := &Report{}
+			checkWiki(report, client, cfg, 1, "1")
+			got := strings.Join(report.Errors, "\n")
+			if report.Wiki.Failed != tt.failed || len(report.Errors) != len(tt.errors) || report.Wiki.Matched != report.Wiki.Expected-tt.failed {
+				t.Errorf("section %+v, errors %q", report.Wiki, got)
+			}
+			for _, want := range tt.errors {
+				if !strings.Contains(got, want) {
+					t.Errorf("errors %q lack %q", got, want)
+				}
 			}
 		})
 	}

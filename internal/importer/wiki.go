@@ -2,6 +2,7 @@ package importer
 
 import (
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io/fs"
 	"log/slog"
@@ -41,15 +42,19 @@ func ImportWiki(client *gitlab.Client, cfg *config.Config) (Result, error) {
 	}
 	// Skip excluded pages here too, so a re-export that leaves stale files
 	// behind still honours the current config.
-	for name, page := range pages {
-		if cfg.ExportOptions.WikiExcluded(name, page.Meta.Author) {
+	exported := pages
+	pages = importedWikiPages(cfg, exported)
+	for name, page := range exported {
+		if _, ok := pages[name]; !ok {
 			slog.Info("Skipping excluded wiki page", "page", name, "author", page.Meta.Author)
-			delete(pages, name)
 		}
 	}
 	result.Total = len(pages)
 	if len(pages) == 0 {
 		return result, nil
+	}
+	if err := wikiCollisions(wikiPagesByKey(pages)); err != nil {
+		return result, err
 	}
 
 	existing, err := client.ListWikis(project.ID, true)
@@ -58,6 +63,10 @@ func ImportWiki(client *gitlab.Client, cfg *config.Config) (Result, error) {
 		return result, fmt.Errorf("list existing wiki pages: %w", err)
 	}
 	bySlug := wikiBySlug(existing)
+	owners, err := LoadWikiOwners(cfg, TargetKey(project), exported)
+	if err != nil {
+		return result, err
+	}
 
 	attachmentsPath := filepath.Join(cfg.ExportOptions.ExportDir, "trac-wiki-attachments.json")
 	attachmentMap, err := loadWikiAttachmentMapping(attachmentsPath)
@@ -87,6 +96,16 @@ func ImportWiki(client *gitlab.Client, cfg *config.Config) (Result, error) {
 			continue
 		}
 
+		current := bySlug[WikiSlugKey(name)]
+		if current != nil {
+			if owner, _ := owners.Owner(current); owner != name {
+				err := errors.New(takenWikiPage(name, current, owner))
+				result.fail(err)
+				slog.Error("Skipping wiki page", "page", name, "errorMsg", err)
+				continue
+			}
+		}
+
 		if err := uploadWikiAttachments(client, project.ID, cfg, name, page.Meta.Attachments, attachmentMap, attachmentIndex, attachmentsPath); err != nil {
 			result.fail(err)
 			slog.Error("Skipping wiki page", "page", name, "errorMsg", err)
@@ -100,12 +119,25 @@ func ImportWiki(client *gitlab.Client, cfg *config.Config) (Result, error) {
 		body := wikiContent(text+section, page.Meta)
 		body = refs.Rewrite(body)
 
-		if current, ok := bySlug[WikiSlugKey(name)]; ok {
-			if current.Content == body {
-				result.Completed++
+		// Before the page: a run cut off in between must not leave a page whose
+		// source is unknown. A record without a page does no harm.
+		if err := owners.set(cfg, references.Slug(name), name); err != nil {
+			result.fail(err)
+			return result, err
+		}
+		title := name
+		switch {
+		case current == nil:
+			if _, err := client.CreateWikiPage(project.ID, &gitlab.CreateWikiPageOptions{
+				Title:   &title,
+				Content: &body,
+				Format:  &format,
+			}); err != nil {
+				result.fail(err)
+				slog.Error("Failed to create wiki page", "page", name, "errorMsg", err)
 				continue
 			}
-			title := name
+		case current.Content != body:
 			if _, err := client.EditWikiPage(project.ID, current.Slug, &gitlab.EditWikiPageOptions{
 				Title:   &title,
 				Content: &body,
@@ -115,19 +147,6 @@ func ImportWiki(client *gitlab.Client, cfg *config.Config) (Result, error) {
 				slog.Error("Failed to update wiki page", "page", name, "errorMsg", err)
 				continue
 			}
-			result.Completed++
-			continue
-		}
-
-		title := name
-		if _, err := client.CreateWikiPage(project.ID, &gitlab.CreateWikiPageOptions{
-			Title:   &title,
-			Content: &body,
-			Format:  &format,
-		}); err != nil {
-			result.fail(err)
-			slog.Error("Failed to create wiki page", "page", name, "errorMsg", err)
-			continue
 		}
 		result.Completed++
 	}
@@ -200,6 +219,14 @@ func CollectWikiPages(wikiDir string) (map[string]WikiPageFile, error) {
 }
 
 func wikiContent(content string, meta trac.WikiPage) string {
+	footer := wikiFooter(meta)
+	if footer == "" {
+		return content
+	}
+	return strings.TrimRight(content, "\n") + "\n\n---\n" + footer
+}
+
+func wikiFooter(meta trac.WikiPage) string {
 	var footer []string
 	if meta.Author != "" {
 		footer = append(footer, "Originally by "+meta.Author)
@@ -208,9 +235,9 @@ func wikiContent(content string, meta trac.WikiPage) string {
 		footer = append(footer, "on "+meta.LastModified.Format("2006-01-02"))
 	}
 	if len(footer) == 0 {
-		return content
+		return ""
 	}
-	return strings.TrimRight(content, "\n") + "\n\n---\n_" + strings.Join(footer, " ") + fmt.Sprintf("%s%d)_\n", wikiFooterMark, meta.Version)
+	return "_" + strings.Join(footer, " ") + fmt.Sprintf("%s%d)_\n", wikiFooterMark, meta.Version)
 }
 
 type wikiAttachmentRecord struct {

@@ -38,7 +38,8 @@ Read-only against both systems.
 
 3. **Interpret.**
    - **Errors** — missing issues/notes/attachments/wiki pages, or missing
-     objects referenced by mappings. `FAIL`.
+     objects referenced by mappings. `FAIL`. A wiki page also counts as missing
+     when the GitLab page with its name comes, or may come, from another Trac page.
    - **Incomplete export** — `state/export.yaml` says the last export failed or
      was interrupted. Always `FAIL`, even when all counts match: what was never
      exported is not in the counts. The error names what failed.

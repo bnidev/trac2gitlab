@@ -67,6 +67,7 @@ func TestCheckTarget(t *testing.T) {
 					_, _ = io.WriteString(w, body)
 				}
 			}
+			mux.HandleFunc("GET /api/v4/projects/1", reply(`{"id":1}`))
 			mux.HandleFunc("GET /api/v4/projects/1/issues", reply(tc.issues))
 			mux.HandleFunc("GET /api/v4/projects/1/wikis", reply(tc.wikis))
 			client, cfg := targetFixture(t, mux)
