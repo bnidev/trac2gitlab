@@ -131,9 +131,13 @@ puts "#{DRY_RUN ? "DRY RUN" : "APPLIED"}: #{changed} record(s)"
 `, dryRun, projectID, data)
 }
 
-// RenderShell wraps the Ruby script in a copy-pasteable shell block.
+// RenderShell wraps the Ruby script in a copy-pasteable shell block. The runner
+// reads the code from stdin, not from a file: blocks that run at the same time
+// cannot run each other's code, the git user needs no access to a file of root,
+// and nothing is left to delete. The runner is the last command, so the block
+// exits with its status.
 func RenderShell(ruby, container string, omnibus bool) string {
-	inner := fmt.Sprintf("cat > /tmp/patch_authors.rb <<'RUBY'\n%s\nRUBY\ngitlab-rails runner /tmp/patch_authors.rb\nrm -f /tmp/patch_authors.rb\n", ruby)
+	inner := fmt.Sprintf("gitlab-rails runner - <<'RUBY'\n%s\nRUBY\n", ruby)
 	if omnibus {
 		return "bash -s <<'SCRIPT'\n" + inner + "SCRIPT\n"
 	}

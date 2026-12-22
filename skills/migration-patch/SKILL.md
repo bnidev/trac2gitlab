@@ -21,9 +21,10 @@ cannot set an author, so this is a one-time server-side step using
    ```bash
    trac2gitlab patch --project-dir projects/<name>
    ```
-   This prints one shell block. It writes `/tmp/patch_authors.rb` inside the
-   GitLab container, runs `gitlab-rails runner`, and deletes the file. No
-   changes are made because `DRY_RUN = true`.
+   This prints one shell block. It passes its code on stdin to
+   `gitlab-rails runner -` inside the GitLab container; no file is written. No
+   changes are made because `DRY_RUN = true`. The block exits with the status of
+   the runner.
 
 2. **Hand the block to the user.** They run it on the GitLab host. If the
    container is not `gitlab`, use:
