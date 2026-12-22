@@ -146,13 +146,13 @@ var (
 	reMacro         = regexp.MustCompile(`!?\[\[([\w/+.-]+)\??(\(.*?\))?\]\]`)
 	reTOCMacro      = regexp.MustCompile(`\[\[(TOC|PageOutline)(?:\(([^)]*)\))?\]\]`)
 	// = Heading =, with optional closing equals signs and an explicit anchor.
-	reHeading       = regexp.MustCompile(`(?m)^(={1,6})[ \t]*(.+?)[ \t]*(\r?)$`)
-	reHeadingAnchor = regexp.MustCompile(`[ \t]+(#\S+)$`)
-	reHeadingBreak  = regexp.MustCompile(`[ \t]*(?:\[\[(?:BR|br)\]\][ \t]*)+`)
+	reHeading      = regexp.MustCompile(`(?m)^(={1,6})[ \t]*(.+?)[ \t]*(\r?)$`)
+	reHeadingBreak = regexp.MustCompile(`[ \t]*(?:\[\[(?:BR|br)\]\][ \t]*)+`)
 	// The same with indentation. As in Trac, it needs a space after the equals
-	// signs, and an anchor does not start with a digit: that is a ticket.
-	reIndentedHeading       = regexp.MustCompile(`(?m)^[ \t]+(={1,6})[ \t]+(\S.*?)[ \t]*(\r?)$`)
-	reIndentedHeadingAnchor = regexp.MustCompile(`[ \t]+(#[\pL_:][\pL\pN_:.-]*)$`)
+	// signs.
+	reIndentedHeading = regexp.MustCompile(`(?m)^[ \t]+(={1,6})[ \t]+(\S.*?)[ \t]*(\r?)$`)
+	// As in Trac, an anchor does not start with a digit: that is a ticket.
+	reHeadingAnchor = regexp.MustCompile(`(?:[ \t]+|=)(#[\pL_:][\pL\pN_:.-]*)$`)
 )
 
 // convertHeadings rewrites = Heading = as # Heading. The closing equals signs
@@ -160,11 +160,11 @@ var (
 // (== Heading == #anchor) is dropped with a warning. A line break would end a
 // Markdown heading, so [[BR]] becomes a space, as in Trac.
 func convertHeadings(input string, warn func(string, ...any)) string {
-	convert := func(input string, heading, anchor *regexp.Regexp) string {
-		return heading.ReplaceAllStringFunc(input, func(m string) string {
+	for _, heading := range []*regexp.Regexp{reHeading, reIndentedHeading} {
+		input = heading.ReplaceAllStringFunc(input, func(m string) string {
 			parts := heading.FindStringSubmatch(m)
 			text := parts[2]
-			if a := anchor.FindStringSubmatch(text); a != nil {
+			if a := reHeadingAnchor.FindStringSubmatch(text); a != nil {
 				warn("heading anchor %q dropped: GitLab makes its own anchors", a[1])
 				text = strings.TrimSuffix(text, a[0])
 			}
@@ -175,8 +175,7 @@ func convertHeadings(input string, warn func(string, ...any)) string {
 			return strings.Repeat("#", len(parts[1])) + " " + text + parts[3]
 		})
 	}
-	input = convert(input, reHeading, reHeadingAnchor)
-	return convert(input, reIndentedHeading, reIndentedHeadingAnchor)
+	return input
 }
 
 // convertLists rewrites Trac list items as Markdown ones. Trac nests items by
