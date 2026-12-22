@@ -12,6 +12,7 @@ import (
 
 	"github.com/bnidev/trac2gitlab/internal/config"
 	"github.com/bnidev/trac2gitlab/internal/exporter"
+	"github.com/bnidev/trac2gitlab/internal/identity"
 	"github.com/bnidev/trac2gitlab/internal/importer"
 	"github.com/bnidev/trac2gitlab/internal/state"
 	"github.com/bnidev/trac2gitlab/pkg/gitlab"
@@ -185,6 +186,54 @@ func TestLoadConversion(t *testing.T) {
 	}
 	if r.Conversion == nil || r.Conversion.Warnings != 1 || len(r.Warnings) != 0 {
 		t.Errorf("with file: conversion=%+v warnings=%v", r.Conversion, r.Warnings)
+	}
+}
+
+func TestCheckIssueOwner(t *testing.T) {
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		w.Header().Set("Content-Type", "application/json")
+		_, _ = w.Write([]byte(`[{"id":5,"username":"bob.gl"}]`)) // the project members
+	}))
+	t.Cleanup(srv.Close)
+	cfg := &config.Config{}
+	cfg.GitLab.BaseURL, cfg.GitLab.APIPath = srv.URL, "/api/v4"
+	client, err := gitlab.NewGitLabClient(cfg)
+	if err != nil {
+		t.Fatal(err)
+	}
+	users, err := identity.Parse([]byte("users:\n  bob:\n    trac_username: bob\n    gitlab: bob.gl\n"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, tc := range []struct {
+		name, owner, description string
+		assignee                 int64
+		assign                   bool
+		want                     string
+	}{
+		{"assigned", "bob", "text", 5, true, ""},
+		{"unmapped, named", "dora", "text\n\n---\n_Originally owned by dora_", 0, true, ""},
+		{"no owner", "< default >", "text", 0, true, ""},
+		{"mapped, only named", "bob", "text\n\n---\n_Originally owned by bob_", 0, true, "not assigned to the Trac owner bob"},
+		{"off: mapped, only named", "bob", "text\n\n---\n_Originally owned by bob_", 0, false, ""},
+		{"off: assigned in GitLab", "bob", "text", 5, false, ""},
+		{"off: mapped, lost", "bob", "text", 0, false, "does not keep the Trac owner bob"},
+		{"mapped, lost", "bob", "text", 8, true, "does not keep the Trac owner bob"},
+		{"unmapped, lost", "dora", "text", 0, true, "does not keep the Trac owner dora"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			ticket := importer.IssueRaw{ID: 1}
+			ticket.Attributes.Owner = tc.owner
+			issue := &gitlab.Issue{Description: tc.description}
+			if tc.assignee != 0 {
+				issue.Assignees = []*gitlab.IssueAssignee{{ID: tc.assignee}}
+			}
+			report := &Report{}
+			checkIssueOwner(report, users, identity.NewResolver(client, 5), issue, ticket, tc.assign)
+			if got := strings.Join(report.Warnings, "\n"); (tc.want == "") != (got == "") || !strings.Contains(got, tc.want) {
+				t.Fatalf("warnings %q, want %q", got, tc.want)
+			}
+		})
 	}
 }
 

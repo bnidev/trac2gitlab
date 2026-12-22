@@ -34,7 +34,8 @@ projects/<name>/
 `migrate` runs these phases in order, skipping disabled ones:
 
 1. milestones
-2. issues (title, description, state, created/closed time, labels, milestone)
+2. issues (title, description, state, created/closed time, labels, milestone,
+   owner in the text or as assignee)
 3. notes (comments with original timestamps)
 4. attachments (upload and link from issue descriptions)
 5. wiki (latest page version; attachments; footer with original author/date)
@@ -99,7 +100,8 @@ trac2gitlab patch --project-dir projects/my-project --apply
 ```
 
 Unresolved authors are skipped and already have an explicit
-`Originally by ...` footer.
+`Originally by ...` footer. The script does not change assignees: `migrate` sets
+those.
 
 ## Validation
 
@@ -107,8 +109,10 @@ Unresolved authors are skipped and already have an explicit
 trac2gitlab validate --project-dir projects/my-project
 ```
 
-The report covers issues, notes, attachments, wiki, labels, timestamps, and
-authors. Missing objects are errors; author/timestamp drift is a warning. It
+The report covers issues, notes, attachments, wiki, labels, timestamps,
+authors, and owners. Missing objects are errors; author/timestamp drift and a
+lost owner are warnings, and so is a mapped owner who is not the assignee when
+`assign_owners` is on. It
 also lists the export's conversion warnings, grouped by ticket and wiki page.
 
 If the last export is incomplete, the verdict is `FAIL` and the report names the

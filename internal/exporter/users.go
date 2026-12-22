@@ -8,6 +8,7 @@ import (
 	"slices"
 
 	"github.com/bnidev/trac2gitlab/internal/config"
+	"github.com/bnidev/trac2gitlab/internal/identity"
 	"github.com/bnidev/trac2gitlab/pkg/trac"
 )
 
@@ -36,7 +37,9 @@ func ExportUsers(client *trac.Client, config *config.Config) error {
 					slog.Warn("Skipping empty user field", "field", attribute, "ticketID", id)
 					continue
 				}
-				if userStr, ok := user.(string); ok && userStr != "" {
+				if userStr, ok := user.(string); ok && attribute == "owner" && identity.TracOwner(userStr) == "" {
+					slog.Debug("Skipping ticket without an owner", "ticketID", id)
+				} else if ok && userStr != "" {
 					if !slices.Contains(users, userStr) {
 						users = append(users, userStr)
 						slog.Debug("Found new user", "user", userStr, "ticketID", id)
