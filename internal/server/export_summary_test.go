@@ -38,10 +38,8 @@ func TestExportSummaryCountsWhatWasExported(t *testing.T) {
 func TestExportSummaryChangesetComments(t *testing.T) {
 	srv, dir := newWikiProject(t, "")
 	tickets, mappings := filepath.Join(dir, "data", "tickets"), filepath.Join(dir, "mappings")
-	for _, path := range []string{tickets, mappings} {
-		if err := os.MkdirAll(path, 0o755); err != nil {
-			t.Fatal(err)
-		}
+	if err := os.MkdirAll(tickets, 0o755); err != nil {
+		t.Fatal(err)
 	}
 	comment := func(author, text string) string {
 		return `{"Time":"2022-11-22T16:37:02Z","Author":"` + author + `","Field":"comment","OldValue":"1","NewValue":"` + text + `"}`
@@ -51,10 +49,10 @@ func TestExportSummaryChangesetComments(t *testing.T) {
 	if err := os.WriteFile(filepath.Join(tickets, "ticket-1.json"), []byte(ticket), 0o644); err != nil {
 		t.Fatal(err)
 	}
-	check := func(comments, imported, leftOut float64, text, missingFile string, authors ...string) {
+	check := func(comments, imported, leftOut float64, text, missingFile, missingDir string, authors ...string) {
 		t.Helper()
 		_, body := serve(t, srv, "GET", "/api/export/summary?project=demo", "")
-		want := map[string]any{"imported": imported, "leftOut": leftOut, "text": text, "missingFile": missingFile}
+		want := map[string]any{"imported": imported, "leftOut": leftOut, "text": text, "missingFile": missingFile, "missingDir": missingDir}
 		if got, _ := body["changesets"].(map[string]any); body["comments"] != comments || !maps.Equal(got, want) {
 			t.Errorf("summary = %v, want %v comments and %v", body, comments, want)
 		}
@@ -74,11 +72,19 @@ func TestExportSummaryChangesetComments(t *testing.T) {
 			t.Errorf("authors = %q, want %q", names, authors)
 		}
 	}
-	check(1, 0, 2, "2 changeset comments not imported: no Git commit in the mapping", "mappings/hg-changesets.json", "ann")
+	const none = "2 changeset comments not imported: no Git commit in the mapping"
+	check(1, 0, 2, none, "mappings/hg-changesets.json", "mappings", "ann")
+	if _, err := os.Stat(mappings); !os.IsNotExist(err) {
+		t.Errorf("reading the summary must not create the folder: %v", err)
+	}
+	if err := os.Mkdir(mappings, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	check(1, 0, 2, none, "mappings/hg-changesets.json", "", "ann")
 	if err := os.WriteFile(filepath.Join(mappings, "hg-changesets.json"), []byte(`{"changesets":{"aaaaaaaaaaaa":"1111111"}}`), 0o644); err != nil {
 		t.Fatal(err)
 	}
-	check(2, 1, 1, "1 changeset comment not imported: no Git commit in the mapping", "", "ann", "bob")
+	check(2, 1, 1, "1 changeset comment not imported: no Git commit in the mapping", "", "", "ann", "bob")
 }
 
 func TestExportSummaryBeforeAnyExport(t *testing.T) {

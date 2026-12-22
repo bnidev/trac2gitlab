@@ -955,6 +955,7 @@ function renderChangesets(c) {
   const text = total + (total === 1 ? " changeset comment, " : " changeset comments, ") + c.imported + " with a Git commit in the mapping. " + (c.text ? c.text + ". " : "");
   el.innerHTML = icon("info") + "<span>" + esc(text) +
     (c.missingFile ? "To import them, save the mapping as <code>" + esc(c.missingFile) + "</code> in the project directory. " : "") +
+    (c.missingDir ? "The folder <code>" + esc(c.missingDir) + "</code> does not exist yet, so create it first. " : "") +
     (c.leftOut ? '<a href="https://bnidev.github.io/trac2gitlab/configuration#changeset-mapping" target="_blank" rel="noopener">How to build the mapping</a>' : "") + "</span>";
 }
 
