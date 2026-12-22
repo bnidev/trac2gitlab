@@ -46,8 +46,9 @@ func SplitByTarget[T any](records []T, target string, of func(T) string) (mine, 
 // CheckTarget reports content in the target that a run would overwrite although
 // this migration did not create it. The importer gives every issue its Trac
 // creation time and every wiki page a "Trac version" footer, so anything at the
-// same place without them belongs to someone else. It returns how many exported
-// tickets are already in the target. It only reads.
+// same place without them belongs to someone else. Milestones carry no such mark,
+// so the ones this migration created are recorded in trac-milestones.json. It
+// returns how many exported tickets are already in the target. It only reads.
 func CheckTarget(client *gitlab.Client, cfg *config.Config, projectID any, issues []*gitlab.Issue) (int, error) {
 	var conflicts []string
 	byIID := make(map[int64]*gitlab.Issue, len(issues))
@@ -78,6 +79,14 @@ func CheckTarget(client *gitlab.Client, cfg *config.Config, projectID any, issue
 			}
 			conflicts = append(conflicts, fmt.Sprintf("issue #%d %q", issue.IID, issue.Title))
 		}
+	}
+
+	if cfg.ImportOptions.ImportMilestones {
+		milestones, err := foreignMilestones(client, cfg, projectID, present)
+		if err != nil {
+			return 0, err
+		}
+		conflicts = append(conflicts, milestones...)
 	}
 
 	if cfg.ImportOptions.ImportWiki {

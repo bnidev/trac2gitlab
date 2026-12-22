@@ -1,19 +1,68 @@
 package importer
 
 import (
-	"encoding/json"
+	"errors"
 	"fmt"
+	"io/fs"
 	"log/slog"
-	"os"
-	"path/filepath"
 	"time"
 
 	"github.com/bnidev/trac2gitlab/internal/config"
-	"github.com/bnidev/trac2gitlab/internal/utils"
 	"github.com/bnidev/trac2gitlab/pkg/gitlab"
 
 	gitlabClient "gitlab.com/gitlab-org/api/client-go"
 )
+
+// milestoneInput is an exported Trac milestone.
+type milestoneInput struct {
+	Name          string `json:"name"`
+	Description   string `json:"description"`
+	DueDate       string `json:"due_date"`       // format: "2025-07-24T16:00:00Z"
+	CompletedDate string `json:"completed_date"` // format: "2025-07-24T16:00:00Z"
+}
+
+// milestoneUpdate returns what a run changes on an existing milestone, or nil.
+func milestoneUpdate(existing *gitlab.Milestone, input milestoneInput) (*gitlab.UpdateMilestoneOptions, error) {
+	updateOpts := &gitlab.UpdateMilestoneOptions{}
+	needsUpdate := false
+
+	if input.Description != "" && existing.Description != input.Description {
+		updateOpts.Description = &input.Description
+		needsUpdate = true
+	}
+
+	if input.DueDate != "" {
+		dueDate, err := time.Parse(time.RFC3339, input.DueDate)
+		if err != nil {
+			return nil, fmt.Errorf("failed to parse due date %q: %w", input.DueDate, err)
+		}
+		parsedDueDate, err := gitlabClient.ParseISOTime(dueDate.Format("2006-01-02"))
+		if err != nil {
+			return nil, fmt.Errorf("failed to parse due date %q: %w", input.DueDate, err)
+		}
+		if existing.DueDate == nil || *existing.DueDate != parsedDueDate {
+			updateOpts.DueDate = &parsedDueDate
+			needsUpdate = true
+		}
+	}
+
+	if input.CompletedDate != "" && existing.State != "closed" {
+		var stateEvent = "close"
+		updateOpts.StateEvent = &stateEvent
+		needsUpdate = true
+	}
+
+	if input.CompletedDate == "" && existing.State == "closed" {
+		var stateEvent = "activate"
+		updateOpts.StateEvent = &stateEvent
+		needsUpdate = true
+	}
+
+	if !needsUpdate {
+		return nil, nil
+	}
+	return updateOpts, nil
+}
 
 func ImportMilestones(client *gitlab.Client, config *config.Config) (Result, error) {
 	var result Result
@@ -39,23 +88,19 @@ func ImportMilestones(client *gitlab.Client, config *config.Config) (Result, err
 	fmt.Printf("Importing milestones for project: %s (ID: %d)\n", project.Name, project.ID)
 
 	// Import milestones from exported Trac data
-	milestones, err := utils.ReadFilesFromDir(filepath.Join(config.ExportOptions.ExportDir, "milestones"), ".json", os.Stderr)
+	milestones, err := readMilestones(config)
 	if err != nil {
-		return result, fmt.Errorf("failed to read milestones from directory: %w", err)
+		return result, err
 	}
 
-	for i, milestoneData := range milestones {
-		config.ReportProgress(i, len(milestones))
-		var input struct {
-			Name          string `json:"name"`
-			Description   string `json:"description"`
-			DueDate       string `json:"due_date"`       // format: "2025-07-24T16:00:00Z"
-			CompletedDate string `json:"completed_date"` // format: "2025-07-24T16:00:00Z"
-		}
+	records, err := loadMilestoneMapping(config)
+	if err != nil && !errors.Is(err, fs.ErrNotExist) {
+		return result, err
+	}
+	target := TargetKey(project)
 
-		if err := json.Unmarshal(milestoneData, &input); err != nil {
-			return result, fmt.Errorf("failed to unmarshal milestone data: %w", err)
-		}
+	for i, input := range milestones {
+		config.ReportProgress(i, len(milestones))
 		result.Total++
 
 		var dueDate time.Time
@@ -76,39 +121,20 @@ func ImportMilestones(client *gitlab.Client, config *config.Config) (Result, err
 					slog.Debug("Found existing milestone, skipping creation", "title", existing.Title, "id", existing.ID)
 
 					slog.Debug("Checking if existing milestone needs update", "title", existing.Title, "id", existing.ID)
-					updateOpts := &gitlab.UpdateMilestoneOptions{}
-
-					needsUpdate := false
-
-					if input.Description != "" && existing.Description != input.Description {
-						updateOpts.Description = &input.Description
-						needsUpdate = true
+					updateOpts, err := milestoneUpdate(existing, input)
+					if err != nil {
+						return result, err
 					}
 
-					if input.DueDate != "" {
-						parsedDueDate, err := gitlabClient.ParseISOTime(dueDate.Format("2006-01-02"))
-						if err != nil {
-							return result, fmt.Errorf("failed to parse due date %q: %w", input.DueDate, err)
-						}
-						if existing.DueDate == nil || *existing.DueDate != parsedDueDate {
-							updateOpts.DueDate = &parsedDueDate
-							needsUpdate = true
+					// An interrupted run created it but did not record its ID.
+					if record := records.pending(target, input.Name); record != nil && !config.DryRun && records.owns(target, existing, updateOpts) {
+						record.MilestoneID = existing.ID
+						if err := saveMilestoneMapping(config, records); err != nil {
+							return result, err
 						}
 					}
 
-					if input.CompletedDate != "" && existing.State != "closed" {
-						var stateEvent = "close"
-						updateOpts.StateEvent = &stateEvent
-						needsUpdate = true
-					}
-
-					if input.CompletedDate == "" && existing.State == "closed" {
-						var stateEvent = "activate"
-						updateOpts.StateEvent = &stateEvent
-						needsUpdate = true
-					}
-
-					if needsUpdate {
+					if updateOpts != nil {
 						if config.DryRun {
 							slog.Info("dry-run: would update milestone", "title", existing.Title, "id", existing.ID)
 						} else {
@@ -140,9 +166,23 @@ func ImportMilestones(client *gitlab.Client, config *config.Config) (Result, err
 				DueDate:     (*gitlab.ISOTime)(&dueDate),
 			}
 
+			// Recorded first, so that a run that dies here still knows it as its own.
+			record := records.pending(target, input.Name)
+			if record == nil {
+				records.Milestones = append(records.Milestones, milestoneRecord{Name: input.Name, Target: target})
+				record = &records.Milestones[len(records.Milestones)-1]
+			}
+			if err := saveMilestoneMapping(config, records); err != nil {
+				return result, err
+			}
+
 			milestone, err := client.CreateMilestone(project.ID, opts)
 			if err != nil {
 				return result, fmt.Errorf("failed to create milestone: %s", err)
+			}
+			record.MilestoneID = milestone.ID
+			if err := saveMilestoneMapping(config, records); err != nil {
+				return result, err
 			}
 			result.Completed++
 

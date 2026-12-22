@@ -3,7 +3,9 @@ package validate
 
 import (
 	"encoding/json"
+	"errors"
 	"fmt"
+	"io/fs"
 	"os"
 	"path/filepath"
 	"sort"
@@ -15,6 +17,7 @@ import (
 	"github.com/bnidev/trac2gitlab/internal/identity"
 	"github.com/bnidev/trac2gitlab/internal/importer"
 	"github.com/bnidev/trac2gitlab/internal/labels"
+	"github.com/bnidev/trac2gitlab/internal/state"
 	"github.com/bnidev/trac2gitlab/internal/utils"
 	"github.com/bnidev/trac2gitlab/pkg/gitlab"
 )
@@ -39,6 +42,8 @@ type Report struct {
 	// Conversion lists the Trac markup the export could not convert exactly,
 	// from data/conversion-warnings.json. Nil when the file is missing.
 	Conversion *exporter.ConversionSummary
+	// ExportProblem says why the last export is incomplete, "" when it is not.
+	ExportProblem string
 }
 
 func (r *Report) Verdict() string {
@@ -152,8 +157,15 @@ func Run(client *gitlab.Client, cfg *config.Config) (*Report, error) {
 		Fields:  cfg.Labels.Fields,
 	}
 
+	// What an incomplete export lacks cannot show up in the comparison below.
+	if problem := state.ExportProblem(cfg.ProjectDir); problem != "" {
+		report.ExportProblem = strings.ReplaceAll(problem, "\n", "; ")
+		report.fail("the last Trac export is incomplete, so what is missing was not compared; rerun the export, then migrate and validate again: %s", report.ExportProblem)
+	}
+
 	tickets, err := loadTickets(cfg)
-	if err != nil {
+	// An export that failed before its first ticket leaves no tickets directory.
+	if err != nil && (report.ExportProblem == "" || !errors.Is(err, fs.ErrNotExist)) {
 		return nil, err
 	}
 	if err := loadConversion(report, cfg); err != nil {

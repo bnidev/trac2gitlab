@@ -11,12 +11,20 @@ import (
 )
 
 func TestResolveWikiAttachmentRefs(t *testing.T) {
-	index := map[string]wikiAttachmentRecord{
-		wikiAttachmentKey("Page", "shot.png"): {Page: "Page", Filename: "shot.png", URL: "uploads/1/shot.png"},
-		wikiAttachmentKey("Page", "doc.pdf"):  {Page: "Page", Filename: "doc.pdf", URL: "uploads/2/doc.pdf"},
-		wikiAttachmentKey("Other", "x.png"):   {Page: "Other", Filename: "x.png", URL: "uploads/3/x.png"},
+	index := make(map[string]wikiAttachmentRecord)
+	for _, record := range []wikiAttachmentRecord{
+		{Page: "Page", Filename: "shot.png", URL: "uploads/1/shot.png"},
+		{Page: "Page", Filename: "doc.pdf", URL: "uploads/2/doc.pdf"},
+		{Page: "Other", Filename: "x.png", URL: "uploads/3/x.png"},
+		// Trac's XML-RPC puts the page in front of the file name.
+		{Page: "Übersicht/Netz", Filename: "Übersicht/Netz/plan.png", URL: "uploads/4/plan.png"},
+		{Page: "Übersicht", Filename: "Übersicht/Straße.png", URL: "uploads/5/Straße.png"},
+		{Page: "Übersicht", Filename: "Übersicht/Maß.pdf", URL: "uploads/6/Maß.pdf"},
+	} {
+		index[wikiAttachmentKey(record.Page, record.Filename)] = record
 	}
 	for name, tc := range map[string]struct {
+		page     string // default "Page"
 		in, want string
 		kept     []string
 	}{
@@ -29,11 +37,25 @@ func TestResolveWikiAttachmentRefs(t *testing.T) {
 		"other page attachment": {
 			in: "[[Image(x.png)]]", want: "[[Image(x.png)]]", kept: []string{"[[Image(x.png)]]"},
 		},
+		"subpage": {
+			page: "Übersicht/Netz", in: "[[Image(plan.png)]]", want: "![plan.png](uploads/4/plan.png)",
+		},
+		"non-ASCII name": {
+			page: "Übersicht", in: `[[Image(Straße.png)]] attachment:"Maß.pdf"`,
+			want: "![Straße.png](uploads/5/Straße.png) [Maß.pdf](uploads/6/Maß.pdf)",
+		},
+		"attachment of a subpage": {
+			page: "Übersicht", in: "[[Image(plan.png)]]", want: "[[Image(plan.png)]]", kept: []string{"[[Image(plan.png)]]"},
+		},
 		"already linked": {in: "![shot.png](uploads/1/shot.png)", want: "![shot.png](uploads/1/shot.png)"},
 		"no macro":       {in: "plain text", want: "plain text"},
 	} {
 		t.Run(name, func(t *testing.T) {
-			got, kept := resolveWikiAttachmentRefs(tc.in, "Page", index)
+			page := tc.page
+			if page == "" {
+				page = "Page"
+			}
+			got, kept := resolveWikiAttachmentRefs(tc.in, page, index)
 			if got != tc.want {
 				t.Errorf("got %q, want %q", got, tc.want)
 			}
@@ -46,8 +68,20 @@ func TestResolveWikiAttachmentRefs(t *testing.T) {
 
 // TestImportWikiResolvesImages imports a page with an inline image: the image
 // points at the uploaded attachment, and the attachments section lists only
-// the attachments the text does not show already.
+// the attachments the text does not show already. A rerun, also with a mapping
+// that has the other form of the file names, uploads nothing again.
 func TestImportWikiResolvesImages(t *testing.T) {
+	for name, tc := range map[string]struct{ page, prefix, rerunPrefix string }{
+		"bare names":            {page: "Page"},
+		"names with the page":   {page: "Page", prefix: "Page/", rerunPrefix: "Page/"},
+		"subpage, non-ASCII":    {page: "Übersicht/Netz", prefix: "Übersicht/Netz/", rerunPrefix: "Übersicht/Netz/"},
+		"rerun with bare names": {page: "Page", prefix: "Page/"},
+	} {
+		t.Run(name, func(t *testing.T) { testImportWikiImages(t, tc.page, tc.prefix, tc.rerunPrefix) })
+	}
+}
+
+func testImportWikiImages(t *testing.T, page, prefix, rerunPrefix string) {
 	var created []map[string]any
 	uploads := 0
 	mux := http.NewServeMux()
@@ -80,13 +114,17 @@ func TestImportWikiResolvesImages(t *testing.T) {
 	client, cfg := targetFixture(t, mux)
 
 	dir := cfg.ExportOptions.ExportDir
-	meta, _ := json.Marshal(trac.WikiPage{Name: "Page", Version: 1, Attachments: []trac.Attachment{
-		{Filename: "shot.png"}, {Filename: "doc.pdf"},
-	}})
-	writeFixture(t, filepath.Join(dir, "wiki", "Page.v1.json"), string(meta))
-	writeFixture(t, filepath.Join(dir, "wiki", "Page.v1.md"), "# Page\n[[Image(shot.png)]]\n[[Image(gone.png)]]\n")
-	writeFixture(t, filepath.Join(dir, "wiki", "attachments", "Page", "shot.png"), "png")
-	writeFixture(t, filepath.Join(dir, "wiki", "attachments", "Page", "doc.pdf"), "pdf")
+	writeMeta := func(prefix string) {
+		t.Helper()
+		meta, _ := json.Marshal(trac.WikiPage{Name: page, Version: 1, Attachments: []trac.Attachment{
+			{Filename: prefix + "shot.png"}, {Filename: prefix + "doc.pdf"},
+		}})
+		writeFixture(t, filepath.Join(dir, "wiki", page+".v1.json"), string(meta))
+	}
+	writeMeta(prefix)
+	writeFixture(t, filepath.Join(dir, "wiki", page+".v1.md"), "# Page\n[[Image(shot.png)]]\n[[Image(gone.png)]]\n")
+	writeFixture(t, filepath.Join(dir, "wiki", "attachments", page, "shot.png"), "png")
+	writeFixture(t, filepath.Join(dir, "wiki", "attachments", page, "doc.pdf"), "pdf")
 
 	result, err := ImportWiki(client, cfg)
 	if err != nil || result.Failed != 0 {
@@ -103,5 +141,13 @@ func TestImportWikiResolvesImages(t *testing.T) {
 	}
 	if strings.Count(content, "uploads/1/shot.png") != 1 {
 		t.Errorf("shot.png must be shown once, inline, not listed again:\n%s", content)
+	}
+
+	writeMeta(rerunPrefix)
+	if result, err := ImportWiki(client, cfg); err != nil || result.Failed != 0 {
+		t.Fatalf("rerun = %+v, %v", result, err)
+	}
+	if uploads != 2 {
+		t.Errorf("uploads after a rerun = %d, want 2", uploads)
 	}
 }
