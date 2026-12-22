@@ -30,6 +30,13 @@ func patchCmd(ctx *app.AppContext) *cobra.Command {
 				return err
 			}
 
+			// stdout is for the shell of the GitLab host only: no rows, no script.
+			if reason := importer.EmptyPatchReason(rows, unresolved); reason != "" {
+				_, _ = fmt.Fprintln(cmd.ErrOrStderr(), reason+" No script was written.")
+				warnUnresolvedPatch(cmd.ErrOrStderr(), unresolved)
+				return nil
+			}
+
 			ruby := importer.RenderAuthorPatch(rows, ctx.Config.GitLab.ProjectID, apply)
 			_, _ = fmt.Fprint(cmd.OutOrStdout(), importer.RenderShell(ruby, container, omnibus))
 

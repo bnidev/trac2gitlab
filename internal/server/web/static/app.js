@@ -1219,13 +1219,17 @@ async function loadPatch() {
       if (!res.ok) throw new Error(await errText(res));
       const body = await res.json();
       if (outdated()) return;
-      if (body.shell) {
-        $("patchShell").textContent = body.shell;
-        window.patchShell = body.shell;
-        $("copyPatch").disabled = false;
-      }
-      const mode = apply ? "Apply script (DRY_RUN=false): this changes authors when you run it." : "Dry-run script: run it, review the output, then switch to Apply.";
       const un = body.unresolved || [];
+      if (!body.shell) {
+        clearPatch();
+        $("patchShell").textContent = "No script needed: there is no author to change.";
+        setNote($("patchVerdict"), "warn", body.reason + (un.length ? " " + un.length + " unresolved: " + un.join(", ") + "." : "") + " You can go on to Validation.");
+        return;
+      }
+      $("patchShell").textContent = body.shell;
+      window.patchShell = body.shell;
+      $("copyPatch").disabled = false;
+      const mode = apply ? "Apply script (DRY_RUN=false): this changes authors when you run it." : "Dry-run script: run it, review the output, then switch to Apply.";
       setNote($("patchVerdict"), apply ? "fail" : un.length ? "warn" : "ok",
         body.rows + " rows. " + mode + (un.length ? " " + un.length + " unresolved skipped: " + un.join(", ") + "." : ""));
     } catch (e) {

@@ -29,6 +29,15 @@ func TestRenderAuthorPatch(t *testing.T) {
 	}
 }
 
+// Without rows the script must hold a list: null has no each in Ruby.
+func TestRenderAuthorPatchWithoutRows(t *testing.T) {
+	for name, rows := range map[string][]AuthorPatchRow{"nil": nil, "empty": {}} {
+		if script := RenderAuthorPatch(rows, 34, false); !strings.Contains(script, `ROWS = JSON.parse(%q([]))`) {
+			t.Errorf("%s rows: script has no empty list\n%s", name, script)
+		}
+	}
+}
+
 func TestRenderShell(t *testing.T) {
 	docker := RenderShell("puts 1", "gitlab", false)
 	for _, want := range []string{"docker exec -i gitlab bash -s", "gitlab-rails runner - <<'RUBY'"} {

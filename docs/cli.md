@@ -125,6 +125,10 @@ non-zero only on a real failure, such as an unreachable GitLab. If GitLab does
 not answer the lookup of a mapped user, `patch` prints no script, because it
 would lack that author.
 
+If there is no author to change, `patch` prints no script. It gives the reason
+on stderr, for example that no author is mapped to a GitLab user, and exits 0.
+You can go on to `validate`.
+
 | Flag | Meaning |
 |---|---|
 | `--apply` | Set `DRY_RUN = false` in the emitted script |

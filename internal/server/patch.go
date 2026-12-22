@@ -50,9 +50,14 @@ func (s *Server) handlePatch(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, err.Error(), http.StatusBadGateway)
 		return
 	}
-	ruby := importer.RenderAuthorPatch(rows, cfg.GitLab.ProjectID, apply)
+	reason := importer.EmptyPatchReason(rows, unresolved)
+	shell := ""
+	if reason == "" {
+		shell = importer.RenderShell(importer.RenderAuthorPatch(rows, cfg.GitLab.ProjectID, apply), container, omnibus)
+	}
 	writeJSON(w, map[string]any{
-		"shell":      importer.RenderShell(ruby, container, omnibus),
+		"shell":      shell,
+		"reason":     reason,
 		"unresolved": unresolved,
 		"rows":       len(rows),
 		"apply":      apply,

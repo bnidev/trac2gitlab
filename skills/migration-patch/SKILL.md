@@ -49,6 +49,10 @@ cannot set an author, so this is a one-time server-side step using
    that list; they accepted it at preflight. Treat a non-zero exit as a real
    failure and report it.
 
+   If there is no author to change, stdout is empty, stderr gives the reason, and
+   the exit status is 0. There is no block to run: tell the user the reason and go
+   on to step 5. If the user expected authors, check `mappings/users.yaml`.
+
 5. **Recheck.**
    ```bash
    trac2gitlab validate --project-dir projects/<name>

@@ -95,8 +95,24 @@ func BuildAuthorPatch(cfg *config.Config, client *gitlab.Client) ([]AuthorPatchR
 	return rows, unresolved, nil
 }
 
+// EmptyPatchReason says why a patch without rows has no author to change. It is
+// "" when there are rows. The CLI and the wizard then show it instead of a script.
+func EmptyPatchReason(rows []AuthorPatchRow, unresolved []string) string {
+	if len(rows) > 0 {
+		return ""
+	}
+	if len(unresolved) == 0 {
+		return "No author to change: there is no exported ticket with a reporter and no imported comment."
+	}
+	return "No author to change: no author of an issue or comment is mapped to an existing GitLab user. " +
+		"To restore authors, map them in mappings/users.yaml, execute the migration again, then generate the patch again."
+}
+
 // RenderAuthorPatch returns the Ruby script that applies the rows.
 func RenderAuthorPatch(rows []AuthorPatchRow, projectID int, apply bool) string {
+	if rows == nil {
+		rows = []AuthorPatchRow{} // null has no each in Ruby
+	}
 	data, _ := json.Marshal(rows)
 	dryRun := "true"
 	if apply {
