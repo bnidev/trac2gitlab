@@ -48,6 +48,10 @@ Read-only against both systems.
    - **Wiki pages left out by the last export but no longer excluded** — a
      warning. GitLab has an old copy or none, and their conversion warnings are
      missing from the report. Rerun `export`, then `migrate` and `validate`.
+   - **Gone from Trac** — tickets, milestones and wiki pages of an older export
+     that the last one did not find. They are not imported or compared, and the
+     verdict does not change. Tell the user. What an earlier import created from
+     them stays in GitLab; only the user decides to delete it there.
    - **Other warnings** — timestamp drift, author not patched, owner not
      assigned, missing labels,
      unlinked attachments. Decide with the user whether each is acceptable.

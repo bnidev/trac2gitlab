@@ -20,6 +20,7 @@ import (
 type WikiPageFile struct {
 	Meta        trac.WikiPage
 	ContentPath string
+	tracAuthor  *string // see LatestAuthor
 }
 
 func ImportWiki(client *gitlab.Client, cfg *config.Config) (Result, error) {
@@ -35,8 +36,7 @@ func ImportWiki(client *gitlab.Client, cfg *config.Config) (Result, error) {
 		return result, err
 	}
 
-	wikiDir := filepath.Join(cfg.ExportOptions.ExportDir, "wiki")
-	pages, err := CollectWikiPages(wikiDir)
+	pages, err := WikiPages(cfg)
 	if err != nil {
 		return result, err
 	}
@@ -46,7 +46,7 @@ func ImportWiki(client *gitlab.Client, cfg *config.Config) (Result, error) {
 	pages = importedWikiPages(cfg, exported)
 	for name, page := range exported {
 		if _, ok := pages[name]; !ok {
-			slog.Info("Skipping excluded wiki page", "page", name, "author", page.Meta.Author)
+			slog.Info("Skipping excluded wiki page", "page", name, "author", page.LatestAuthor())
 		}
 	}
 	result.Total = len(pages)
@@ -63,7 +63,7 @@ func ImportWiki(client *gitlab.Client, cfg *config.Config) (Result, error) {
 		return result, fmt.Errorf("list existing wiki pages: %w", err)
 	}
 	bySlug := wikiBySlug(existing)
-	owners, err := LoadWikiOwners(cfg, TargetKey(project), exported)
+	owners, err := LoadWikiOwners(cfg, TargetKey(project))
 	if err != nil {
 		return result, err
 	}
@@ -174,7 +174,9 @@ func wikiBySlug(pages []*gitlab.Wiki) map[string]*gitlab.Wiki {
 	return bySlug
 }
 
-func CollectWikiPages(wikiDir string) (map[string]WikiPageFile, error) {
+// collectWikiPages reads the latest version of each page from the versions that
+// keep accepts. Use WikiPages, which leaves out what is gone from Trac.
+func collectWikiPages(wikiDir string, keep func(trac.WikiPage) bool) (map[string]WikiPageFile, error) {
 	pages := make(map[string]WikiPageFile)
 	err := filepath.WalkDir(wikiDir, func(path string, entry fs.DirEntry, err error) error {
 		if err != nil {
@@ -195,7 +197,7 @@ func CollectWikiPages(wikiDir string) (map[string]WikiPageFile, error) {
 		if err := json.Unmarshal(data, &meta); err != nil {
 			return fmt.Errorf("parse wiki metadata %q: %w", path, err)
 		}
-		if meta.Name == "" {
+		if meta.Name == "" || !keep(meta) {
 			return nil
 		}
 

@@ -3,14 +3,12 @@ package importer
 import (
 	"encoding/json"
 	"fmt"
-	"os"
 	"path/filepath"
 	"sort"
 	"strings"
 
 	"github.com/bnidev/trac2gitlab/internal/config"
 	"github.com/bnidev/trac2gitlab/internal/identity"
-	"github.com/bnidev/trac2gitlab/internal/utils"
 	"github.com/bnidev/trac2gitlab/pkg/gitlab"
 )
 
@@ -44,7 +42,11 @@ func BuildAuthorPatch(cfg *config.Config, client *gitlab.Client) ([]AuthorPatchR
 		return nil, nil, err
 	}
 	noteMap.forTarget(TargetKey(project))
+	in := LoadInTrac(cfg)
 	for _, record := range noteMap.Notes {
+		if in.TicketGone(record.TicketID) {
+			continue // like its issue, left as it is in GitLab
+		}
 		authorID, err := ResolveAuthor(users, resolver, record.Author)
 		if err != nil {
 			return nil, nil, err
@@ -59,7 +61,7 @@ func BuildAuthorPatch(cfg *config.Config, client *gitlab.Client) ([]AuthorPatchR
 		rows = append(rows, AuthorPatchRow{Kind: "note", NoteID: record.NoteID, AuthorID: authorID})
 	}
 
-	tickets, err := utils.ReadFilesFromDir(filepath.Join(cfg.ExportOptions.ExportDir, "tickets"), ".json", os.Stderr)
+	tickets, err := ReadTickets(cfg)
 	if err != nil {
 		return nil, nil, fmt.Errorf("read tickets: %w", err)
 	}

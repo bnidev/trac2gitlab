@@ -71,9 +71,13 @@ type WikiOwners struct {
 	pages   map[string]WikiPageFile
 }
 
-// LoadWikiOwners needs all exported pages, excluded ones too: an excluded page
-// can have been imported before it was excluded.
-func LoadWikiOwners(cfg *config.Config, target string, pages map[string]WikiPageFile) (*WikiOwners, error) {
+// LoadWikiOwners looks at all exported pages, also excluded ones and those gone
+// from Trac: such a page can have been imported before.
+func LoadWikiOwners(cfg *config.Config, target string) (*WikiOwners, error) {
+	pages, err := allWikiPages(cfg)
+	if err != nil {
+		return nil, err
+	}
 	mapping, err := loadWikiMapping(cfg)
 	if err != nil {
 		return nil, err
@@ -148,7 +152,7 @@ func mayComeFrom(content string, meta trac.WikiPage) bool {
 func importedWikiPages(cfg *config.Config, pages map[string]WikiPageFile) map[string]WikiPageFile {
 	imported := make(map[string]WikiPageFile, len(pages))
 	for name, page := range pages {
-		if !cfg.ExportOptions.WikiExcluded(name, page.Meta.Author) {
+		if !cfg.ExportOptions.WikiExcluded(name, page.LatestAuthor()) {
 			imported[name] = page
 		}
 	}
@@ -186,5 +190,5 @@ func wikiCollisions(byKey map[string][]string) error {
 	}
 	sort.Strings(groups)
 	return fmt.Errorf("these Trac wiki pages would become the same GitLab page, because GitLab turns spaces into dashes and ignores upper and lower case: %s; "+
-		"rename one of them in Trac, delete the exported wiki folder and export again, or leave one out with wiki_exclude", strings.Join(groups, ", "))
+		"rename one of them in Trac and export again, or leave one out with wiki_exclude", strings.Join(groups, ", "))
 }

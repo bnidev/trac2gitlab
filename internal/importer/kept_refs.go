@@ -2,9 +2,10 @@ package importer
 
 import (
 	"encoding/json"
+	"errors"
 	"fmt"
+	"io/fs"
 	"os"
-	"path/filepath"
 	"regexp"
 	"slices"
 	"strings"
@@ -29,7 +30,7 @@ func LoadWarnings(cfg *config.Config) (warnings []trac.ConversionWarning, found 
 	if err != nil {
 		return nil, found, err
 	}
-	pages, err := CollectWikiPages(filepath.Join(cfg.ExportOptions.ExportDir, "wiki"))
+	pages, err := WikiPages(cfg)
 	if err != nil {
 		return nil, found, err
 	}
@@ -38,7 +39,7 @@ func LoadWarnings(cfg *config.Config) (warnings []trac.ConversionWarning, found 
 			return false // a ticket or comment
 		}
 		// Without its metadata file, a page has no known author but still a name.
-		return cfg.ExportOptions.WikiExcluded(w.Page, pages[w.Page].Meta.Author)
+		return cfg.ExportOptions.WikiExcluded(w.Page, pages[w.Page].LatestAuthor())
 	})
 	return exporter.SortWarnings(append(warnings, kept...)), found, nil
 }
@@ -105,12 +106,9 @@ func checkReferences(cfg *config.Config) ([]trac.ConversionWarning, *references.
 		}
 	}
 
-	ticketsDir := filepath.Join(cfg.ExportOptions.ExportDir, "tickets")
-	var tickets [][]byte
-	if _, err := os.Stat(ticketsDir); err == nil {
-		if tickets, err = utils.ReadFilesFromDir(ticketsDir, ".json", os.Stderr); err != nil {
-			return nil, nil, fmt.Errorf("read tickets: %w", err)
-		}
+	tickets, err := ReadTickets(cfg)
+	if err != nil && !errors.Is(err, fs.ErrNotExist) {
+		return nil, nil, fmt.Errorf("read tickets: %w", err)
 	}
 	for _, data := range tickets {
 		var ticket IssueRaw
@@ -142,13 +140,13 @@ func checkReferences(cfg *config.Config) ([]trac.ConversionWarning, *references.
 		}
 	}
 
-	pages, err := CollectWikiPages(filepath.Join(cfg.ExportOptions.ExportDir, "wiki"))
+	pages, err := WikiPages(cfg)
 	if err != nil {
 		return nil, nil, err
 	}
 	uploaded := map[string]wikiAttachmentRecord{}
 	for name, page := range pages {
-		if cfg.ExportOptions.WikiExcluded(name, page.Meta.Author) {
+		if cfg.ExportOptions.WikiExcluded(name, page.LatestAuthor()) {
 			delete(pages, name)
 			continue
 		}

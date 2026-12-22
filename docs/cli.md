@@ -27,7 +27,7 @@ Checks Trac XML-RPC, GitLab project/role, historical-timestamp capability,
 target issue count, content in the target that would be overwritten (issues,
 milestones, wiki pages), Trac wiki pages that would become the same GitLab page,
 an incomplete export, wiki pages that the last export left out but that are no
-longer excluded, unresolved identities, mapped GitLab usernames that do
+longer excluded, an empty list from Trac although `data/` has content, unresolved identities, mapped GitLab usernames that do
 not exist, and mapped Git commits that the imported text links to but the project
 does not have. It looks up at most 500 commits and says so when there are more.
 Preflight names every username GitLab does not know, as a warning; if the lookup
@@ -47,6 +47,10 @@ Reads Trac over XML-RPC and writes tickets, comments, wiki pages, and
 attachments under the configured export directory (default `data/`). Exits
 non-zero and names what is missing when anything could not be exported; run it
 again to complete the export.
+
+It keeps the files of tickets, milestones and wiki pages that are gone from Trac, and
+names them in the log. The other commands leave them out. See
+[Content deleted or renamed in Trac](limitations.md#content-deleted-or-renamed-in-trac).
 
 Trac markup that could not be converted exactly is listed in
 `data/conversion-warnings.json` (an empty list when there is none). Each export
@@ -130,6 +134,8 @@ If there is no author to change, `patch` prints no script. It gives the reason
 on stderr, for example that no author is mapped to a GitLab user, and exits 0.
 You can go on to `validate`.
 
+The script leaves out issues and comments of tickets that are gone from Trac.
+
 | Flag | Meaning |
 |---|---|
 | `--apply` | Set `DRY_RUN = false` in the emitted script |
@@ -147,7 +153,8 @@ non-zero on `FAIL`. The report also lists the conversion warnings and kept refer
 grouped by ticket and wiki page, without those of excluded wiki pages; any of them
 make the verdict `PASS WITH WARNINGS`. If the last export is incomplete, the verdict is `FAIL` and
 the export error is named. It warns about wiki pages that the last export left out but
-that are no longer excluded. The report names the GitLab project it checked, and
+that are no longer excluded. It names what is gone from Trac and was therefore not
+compared; that does not change the verdict. The report names the GitLab project it checked, and
 `state/validation.yaml` records it.
 
 ## `users validate`

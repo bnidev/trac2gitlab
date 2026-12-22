@@ -106,6 +106,22 @@ func makeMappingDir(cfg *config.Config) {
 	_ = root.Mkdir(rel, 0o755)
 }
 
+// logGone says what is in data/ but not used, because it is gone from Trac.
+func logGone(cfg *config.Config, progress *Progress) {
+	gone, doubt, err := importer.GoneText(cfg)
+	if err != nil {
+		slog.Warn("Could not check what is gone from Trac", "errorMsg", err)
+	}
+	if gone != "" {
+		slog.Info(gone)
+		progress.emit("%s", gone)
+	}
+	if doubt != "" {
+		slog.Warn(doubt)
+		progress.emit("%s", doubt)
+	}
+}
+
 // Export runs the read-only Trac export into the configured export dir.
 // A failed step or object does not stop the rest, but the export then returns
 // an error and is recorded as incomplete in state/export.yaml.
@@ -125,21 +141,32 @@ func Export(cfg *config.Config, progress *Progress) error {
 	client.SetConversionWarningHandler(warnings.Add)
 
 	start := time.Now().UTC()
+	index := state.ExportIndex{ExportStartedAt: start}
+	var excluded []state.ExcludedPage
+	if !cfg.ExportOptions.IncludeWiki { // data/wiki stays as it is, and so does what is known about it
+		index.Wiki = state.LoadExportIndex(cfg.ProjectDir, cfg.ExportOptions.ExportDir).Wiki
+		excluded = state.ExportWikiExcluded(cfg.ProjectDir)
+	}
 	if err := state.SaveExport(cfg.ProjectDir, state.Export{Status: state.StatusRunning, StartedAt: start}); err != nil {
 		return err
 	}
 	makeMappingDir(cfg)
-	var excluded []state.ExcludedPage
 	steps := []struct {
 		name    string
 		enabled bool
 		fn      func() error
 	}{
 		{"ticket fields", cfg.ExportOptions.IncludeTicketFields, func() error { return exporter.ExportTicketFields(client, cfg) }},
-		{"tickets", true, func() error { return exporter.ExportTickets(client, cfg) }},
-		{"milestones", true, func() error { return exporter.ExportMilestones(client, cfg) }},
+		{"tickets", true, func() (err error) {
+			index.Tickets, err = exporter.ExportTickets(client, cfg)
+			return err
+		}},
+		{"milestones", true, func() (err error) {
+			index.Milestones, err = exporter.ExportMilestones(client, cfg)
+			return err
+		}},
 		{"wiki", cfg.ExportOptions.IncludeWiki, func() (err error) {
-			excluded, err = exporter.ExportWiki(client, cfg)
+			index.Wiki, excluded, err = exporter.ExportWiki(client, cfg)
 			return err
 		}},
 		{"users", cfg.ExportOptions.IncludeUsers, func() error { return exporter.ExportUsers(client, cfg) }},
@@ -178,6 +205,23 @@ func Export(cfg *config.Config, progress *Progress) error {
 		slog.Info(text, "file", path)
 		progress.emit("wrote %s: %s", path, text)
 	}
+	// Only a complete export knows what is gone from Trac.
+	if len(errs) == 0 {
+		if err := state.SaveExportIndex(cfg.ExportOptions.ExportDir, index); err != nil {
+			errs = append(errs, err)
+		}
+	}
+	exportErr := errors.Join(errs...)
+	now := time.Now().UTC()
+	record := state.Export{Status: state.StatusCompleted, StartedAt: start, FinishedAt: &now, WikiExcluded: excluded}
+	if exportErr != nil {
+		record.Status, record.Error = state.StatusFailed, exportErr.Error()
+	}
+	if err := state.SaveExport(cfg.ProjectDir, record); err != nil {
+		return errors.Join(exportErr, err)
+	}
+	// After the record is saved, because it decides what counts as exported.
+	logGone(cfg, progress)
 	// References the import will keep are worth knowing now, but they are not
 	// a fault of the export.
 	if kept, err := importer.KeptReferences(cfg); err != nil {
@@ -189,15 +233,6 @@ func Export(cfg *config.Config, progress *Progress) error {
 		if len(kept) > 0 {
 			progress.emit("%d Trac references cannot be resolved and stay as text", len(kept))
 		}
-	}
-	exportErr := errors.Join(errs...)
-	now := time.Now().UTC()
-	record := state.Export{Status: state.StatusCompleted, StartedAt: start, FinishedAt: &now, WikiExcluded: excluded}
-	if exportErr != nil {
-		record.Status, record.Error = state.StatusFailed, exportErr.Error()
-	}
-	if err := state.SaveExport(cfg.ProjectDir, record); err != nil {
-		return errors.Join(exportErr, err)
 	}
 	if exportErr != nil {
 		return exportErr
@@ -294,6 +329,8 @@ func Migrate(cfg *config.Config, progress *Progress) (*state.Migration, error) {
 	if cfg.DryRun {
 		slog.Info("Running in dry-run mode; pass --execute to write to GitLab")
 	}
+
+	logGone(cfg, progress)
 
 	phases := []struct {
 		name    string

@@ -8,6 +8,7 @@ import (
 	"slices"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/bnidev/trac2gitlab/internal/config"
 	"github.com/bnidev/trac2gitlab/internal/discover"
@@ -189,4 +190,41 @@ func TestExportSummaryPagesIncludedAgain(t *testing.T) {
 		t.Fatalf("save: %d %v", code, body)
 	}
 	check("(1): Guide.")
+}
+
+func TestExportSummaryNamesWhatIsGone(t *testing.T) {
+	srv, dir := newWikiProject(t, "")
+	data := filepath.Join(dir, "data")
+	if err := os.MkdirAll(filepath.Join(data, "tickets"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	for _, id := range []string{"1", "2"} {
+		if err := os.WriteFile(filepath.Join(data, "tickets", "ticket-"+id+".json"), []byte(`{"ID":`+id+`}`), 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
+	started := time.Date(2024, 1, 2, 3, 4, 5, 678, time.UTC)
+	if err := state.SaveExport(dir, state.Export{Status: state.StatusCompleted, StartedAt: started}); err != nil {
+		t.Fatal(err)
+	}
+	for _, tc := range []struct {
+		ids         []int
+		tickets     float64
+		gone, doubt string
+	}{
+		{nil, 2, "", ""},
+		{[]int{1, 2}, 2, "", ""},
+		{[]int{1}, 1, "tickets (1): #2.", ""},
+		{[]int{}, 2, "", "tickets (2)"},
+	} {
+		if err := state.SaveExportIndex(data, state.ExportIndex{ExportStartedAt: started, Tickets: tc.ids}); err != nil {
+			t.Fatal(err)
+		}
+		_, body := serve(t, srv, "GET", "/api/export/summary?project=demo", "")
+		gone, _ := body["gone"].(string)
+		doubt, _ := body["goneDoubt"].(string)
+		if body["tickets"] != tc.tickets || (gone == "") != (tc.gone == "") || !strings.Contains(gone, tc.gone) || (doubt == "") != (tc.doubt == "") || !strings.Contains(doubt, tc.doubt) {
+			t.Errorf("%v: tickets %v, gone %q, doubt %q", tc.ids, body["tickets"], gone, doubt)
+		}
+	}
 }

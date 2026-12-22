@@ -6,14 +6,12 @@ import (
 	"fmt"
 	"log/slog"
 	"os"
-	"path/filepath"
 	"strings"
 	"time"
 
 	"github.com/bnidev/trac2gitlab/internal/config"
 	"github.com/bnidev/trac2gitlab/internal/identity"
 	"github.com/bnidev/trac2gitlab/internal/labels"
-	"github.com/bnidev/trac2gitlab/internal/utils"
 	"github.com/bnidev/trac2gitlab/pkg/gitlab"
 	"github.com/bnidev/trac2gitlab/pkg/trac"
 )
@@ -74,7 +72,7 @@ func ImportIssues(client *gitlab.Client, config *config.Config) (Result, error) 
 
 	fmt.Printf("Importing issues for project: %s (ID: %d)\n", project.Name, project.ID)
 
-	issues, err := utils.ReadFilesFromDir(filepath.Join(config.ExportOptions.ExportDir, "tickets"), ".json", os.Stderr)
+	issues, err := ReadTickets(config)
 	if err != nil {
 		return result, fmt.Errorf("read tickets: %w", err)
 	}

@@ -7,6 +7,7 @@ import (
 	"io/fs"
 	"os"
 	"path/filepath"
+	"slices"
 
 	"github.com/bnidev/trac2gitlab/internal/config"
 	"github.com/bnidev/trac2gitlab/internal/state"
@@ -88,7 +89,15 @@ func saveMilestoneMapping(cfg *config.Config, mapping *milestoneMapping) error {
 	return nil
 }
 
+// readMilestones returns the exported milestones that are still in Trac.
 func readMilestones(cfg *config.Config) ([]milestoneInput, error) {
+	milestones, err := readMilestoneFiles(cfg)
+	in := LoadInTrac(cfg)
+	return slices.DeleteFunc(milestones, func(m milestoneInput) bool { return in.milestoneGone(m.Name) }), err
+}
+
+// readMilestoneFiles returns all exported milestones, those that are gone too.
+func readMilestoneFiles(cfg *config.Config) ([]milestoneInput, error) {
 	files, err := utils.ReadFilesFromDir(filepath.Join(cfg.ExportOptions.ExportDir, "milestones"), ".json", os.Stderr)
 	if err != nil {
 		return nil, fmt.Errorf("failed to read milestones from directory: %w", err)
@@ -158,7 +167,11 @@ func loadTargetMilestones(client *gitlab.Client, cfg *config.Config, projectID a
 	if run.Phases["milestones"] == nil {
 		return m, nil
 	}
-	for _, input := range m.exported {
+	all, err := readMilestoneFiles(cfg)
+	if err != nil && !errors.Is(err, fs.ErrNotExist) {
+		return nil, err
+	}
+	for _, input := range all {
 		if milestone := m.byTitle[input.Name]; milestone != nil {
 			m.records.Milestones = append(m.records.Milestones, milestoneRecord{Name: input.Name, MilestoneID: milestone.ID, Target: m.target})
 		}

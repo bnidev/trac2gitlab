@@ -19,6 +19,7 @@ projects/<name>/
 │   ├── tickets/
 │   ├── wiki/
 │   ├── conversion-warnings.json  # markup not converted exactly
+│   ├── export-index.json    # what the last complete export found in Trac
 │   ├── trac-milestones.json
 │   ├── trac-notes.json
 │   ├── trac-attachments.json
@@ -179,3 +180,7 @@ If the last export is incomplete, the verdict is `FAIL` and the report names the
 export error, because missing content cannot be compared. Rerun the export, then
 migrate and validate again. Do the same when the report warns about wiki pages
 that the last export left out but that are no longer excluded.
+
+You can export again at any time, for example after a trial run. Tickets, milestones and
+wiki pages that are gone from Trac by then are
+[left out](limitations.md#content-deleted-or-renamed-in-trac), and the report names them.

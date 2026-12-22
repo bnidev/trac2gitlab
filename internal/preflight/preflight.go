@@ -190,6 +190,13 @@ func Run(cfg *config.Config) *Report {
 		report.notice("Wiki pages", "%s", text)
 	}
 
+	// What is gone from Trac is only logged: skipping it needs no decision.
+	if _, doubt, err := importer.GoneText(cfg); err != nil {
+		report.notice("Export", "could not check what is gone from Trac: %v", err)
+	} else if doubt != "" {
+		report.notice("Export", "%s", doubt)
+	}
+
 	report.evaluate()
 	return report
 }

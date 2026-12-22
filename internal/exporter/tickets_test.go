@@ -45,7 +45,7 @@ func TestExportTicketsReportsLostTicket(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	err = ExportTickets(client, cfg)
+	_, err = ExportTickets(client, cfg)
 	if err == nil || !strings.Contains(err.Error(), "1 not exported") || !strings.Contains(err.Error(), "ticket #2") {
 		t.Fatalf("err = %v, want ticket #2 named", err)
 	}

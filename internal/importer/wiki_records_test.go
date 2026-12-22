@@ -222,10 +222,11 @@ func TestWikiOwnerWithoutRecord(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			cfg := &config.Config{}
 			cfg.ExportOptions.ExportDir = t.TempDir()
-			owners, err := LoadWikiOwners(cfg, "1", tc.pages)
+			owners, err := LoadWikiOwners(cfg, "1")
 			if err != nil {
 				t.Fatal(err)
 			}
+			owners.pages = tc.pages
 			current := &gitlab.Wiki{Slug: tc.slug, Content: tc.content}
 			if got, _ := owners.Owner(current); got != tc.want {
 				t.Errorf("owner = %q, want %q", got, tc.want)

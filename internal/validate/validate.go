@@ -19,7 +19,6 @@ import (
 	"github.com/bnidev/trac2gitlab/internal/importer"
 	"github.com/bnidev/trac2gitlab/internal/labels"
 	"github.com/bnidev/trac2gitlab/internal/state"
-	"github.com/bnidev/trac2gitlab/internal/utils"
 	"github.com/bnidev/trac2gitlab/pkg/gitlab"
 )
 
@@ -55,6 +54,9 @@ type Report struct {
 	// IncludedAgain names wiki pages the last export left out that are no longer
 	// excluded, "" for none. It is also one of the warnings.
 	IncludedAgain string
+	// Gone names what data/ still has but Trac does not, "" for none. It was not
+	// compared and does not change the verdict: leaving it out is correct.
+	Gone string
 }
 
 func (r *Report) Verdict() string {
@@ -114,6 +116,9 @@ func (r *Report) Markdown(name string) string {
 	}
 	if r.Conversion != nil && r.Conversion.Warnings > 0 {
 		writeConversion(&b, r.Conversion)
+	}
+	if r.Gone != "" {
+		fmt.Fprintf(&b, "## Gone from Trac\n\n%s.\n\n", r.Gone)
 	}
 	fmt.Fprintf(&b, "STATUS: %s\n", r.Verdict())
 	return b.String()
@@ -202,6 +207,14 @@ func Run(client *gitlab.Client, cfg *config.Config) (*Report, error) {
 
 	if report.IncludedAgain = importer.IncludedAgainText(cfg); report.IncludedAgain != "" {
 		report.warn("%s, then migrate and validate again", report.IncludedAgain)
+	}
+
+	var doubt string
+	if report.Gone, doubt, err = importer.GoneText(cfg); err != nil {
+		return nil, err
+	}
+	if doubt != "" {
+		report.warn("%s", doubt)
 	}
 
 	tickets, err := loadTickets(cfg)
@@ -393,6 +406,9 @@ func checkAttachments(report *Report, client *gitlab.Client, cfg *config.Config,
 		report.fail("read attachment mapping: %v", err)
 		return
 	}
+	// Uploaded before the ticket was deleted in Trac.
+	in := importer.LoadInTrac(cfg)
+	attachmentMap.Attachments = slices.DeleteFunc(attachmentMap.Attachments, func(r attachmentRecord) bool { return in.TicketGone(r.TicketID) })
 	report.Attachments.Found += len(attachmentMap.Attachments)
 	for _, record := range attachmentMap.Attachments {
 		issue := issues[record.TicketID]
@@ -413,7 +429,7 @@ func checkAttachments(report *Report, client *gitlab.Client, cfg *config.Config,
 		report.fail("read wiki attachment mapping: %v", err)
 		return
 	}
-	wikiExpected, _ := importer.CollectWikiPages(filepath.Join(cfg.ExportOptions.ExportDir, "wiki"))
+	wikiExpected, _ := importer.WikiPages(cfg)
 	wikis, err := client.ListWikis(projectID, true)
 	if err != nil {
 		report.fail("list wiki pages: %v", err)
@@ -424,14 +440,14 @@ func checkAttachments(report *Report, client *gitlab.Client, cfg *config.Config,
 		contentBySlug[strings.ToLower(page.Slug)] = page.Content
 	}
 	for name, file := range wikiExpected {
-		if cfg.ExportOptions.WikiExcluded(name, file.Meta.Author) {
+		if cfg.ExportOptions.WikiExcluded(name, file.LatestAuthor()) {
 			continue
 		}
 		report.Attachments.Expected += len(file.Meta.Attachments)
 	}
 	for _, record := range wikiMap.Attachments {
-		// Uploaded before the page was excluded.
-		if cfg.ExportOptions.WikiExcluded(record.Page, wikiExpected[record.Page].Meta.Author) {
+		// Uploaded before the page was excluded or deleted in Trac.
+		if in.PageGone(record.Page) || cfg.ExportOptions.WikiExcluded(record.Page, wikiExpected[record.Page].LatestAuthor()) {
 			continue
 		}
 		report.Attachments.Found++
@@ -444,12 +460,12 @@ func checkAttachments(report *Report, client *gitlab.Client, cfg *config.Config,
 }
 
 func checkWiki(report *Report, client *gitlab.Client, cfg *config.Config, projectID any, target string) {
-	pages, err := importer.CollectWikiPages(filepath.Join(cfg.ExportOptions.ExportDir, "wiki"))
+	pages, err := importer.WikiPages(cfg)
 	if err != nil {
 		report.fail("scan wiki export: %v", err)
 		return
 	}
-	owners, err := importer.LoadWikiOwners(cfg, target, pages)
+	owners, err := importer.LoadWikiOwners(cfg, target)
 	if err != nil {
 		report.fail("%v", err)
 		return
@@ -468,7 +484,7 @@ func checkWiki(report *Report, client *gitlab.Client, cfg *config.Config, projec
 	}
 	names := make([]string, 0, len(pages))
 	for name, page := range pages {
-		if !cfg.ExportOptions.WikiExcluded(name, page.Meta.Author) {
+		if !cfg.ExportOptions.WikiExcluded(name, page.LatestAuthor()) {
 			names = append(names, name)
 		}
 	}
@@ -524,7 +540,7 @@ func loadConversion(report *Report, cfg *config.Config) error {
 }
 
 func loadTickets(cfg *config.Config) ([]importer.IssueRaw, error) {
-	files, err := utils.ReadFilesFromDir(filepath.Join(cfg.ExportOptions.ExportDir, "tickets"), ".json", os.Stderr)
+	files, err := importer.ReadTickets(cfg)
 	if err != nil {
 		return nil, err
 	}
@@ -553,6 +569,8 @@ func loadNoteMap(cfg *config.Config, target string) (*noteMap, error) {
 		return nil, err
 	}
 	mapping.Notes, _ = importer.SplitByTarget(mapping.Notes, target, func(r noteRecord) string { return r.Target })
+	in := importer.LoadInTrac(cfg)
+	mapping.Notes = slices.DeleteFunc(mapping.Notes, func(r noteRecord) bool { return in.TicketGone(r.TicketID) })
 	// Older versions could record one note for two comments.
 	seen := map[int64]bool{}
 	mapping.Notes = slices.DeleteFunc(mapping.Notes, func(r noteRecord) bool {

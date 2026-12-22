@@ -12,23 +12,25 @@ import (
 	"github.com/bnidev/trac2gitlab/pkg/trac"
 )
 
-// ExportMilestones exports milestones from Trac and saves them as JSON files
-func ExportMilestones(client *trac.Client, config *config.Config) error {
+// ExportMilestones exports milestones from Trac and saves them as JSON files.
+// It returns the names of all milestones in Trac.
+func ExportMilestones(client *trac.Client, config *config.Config) ([]string, error) {
 	slog.Info("Starting milestone export...")
 
 	milestoneNames, err := client.GetMilestoneNames()
 	if err != nil {
-		return fmt.Errorf("failed to get milestone names: %w", err)
+		return nil, fmt.Errorf("failed to get milestone names: %w", err)
 	}
 
 	milestonesDir := filepath.Join(config.ExportOptions.ExportDir, "milestones")
 	if err := os.MkdirAll(milestonesDir, 0755); err != nil {
-		return fmt.Errorf("failed to create milestones directory: %w", err)
+		return nil, fmt.Errorf("failed to create milestones directory: %w", err)
 	}
 
 	slog.Debug("Milestones found", "count", len(milestoneNames))
 
 	var failed failures
+	names := make([]string, 0, len(milestoneNames))
 	for i, name := range milestoneNames {
 		config.ReportProgress(i, len(milestoneNames))
 		milestone, err := client.GetMilestoneByName(name)
@@ -36,6 +38,7 @@ func ExportMilestones(client *trac.Client, config *config.Config) error {
 			failed.add("milestone %q: %v", name, err)
 			continue
 		}
+		names = append(names, milestone.Name)
 
 		filename := filepath.Join(milestonesDir, fmt.Sprintf("milestone-%s.json", milestoneFileName(name)))
 		file, err := os.Create(filename)
@@ -57,7 +60,7 @@ func ExportMilestones(client *trac.Client, config *config.Config) error {
 
 	config.ReportProgress(len(milestoneNames), len(milestoneNames))
 	slog.Info("Milestone export finished", "count", len(milestoneNames))
-	return failed.err()
+	return names, failed.err()
 }
 
 // milestoneFileName keeps a milestone title inside the milestones directory.

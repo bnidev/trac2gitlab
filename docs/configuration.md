@@ -113,7 +113,8 @@ export_options:
 default-named page that a human later edited (e.g. `WikiStart`) is kept. Both
 options default to empty, which migrates every page. Excluded pages are logged
 and not exported; references to them stay unchanged. Files that an older export
-wrote to `data/wiki` stay there, but the import skips them. If you include a page
+wrote to `data/wiki` stay there, but the import skips them, also when they are an
+older version by another author. If you include a page
 again later, [run the export again](limitations.md#markup-conversion).
 
 An invalid glob, such as `[abc` with no closing `]`, matches no page. The
