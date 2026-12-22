@@ -94,5 +94,9 @@ Do not start if preflight is `BLOCKED` or `NOT READY`.
 - `look up GitLab user ...`: GitLab did not answer the lookup of a mapped author.
   Their issues and comments were not written. Do not mark the author unresolved;
   fix the access and rerun.
+- `GitLab limits requests ...: waiting ..., then going on`: normal in a large
+  import. Do not stop the run or start a second one; it can wait up to an hour.
+  Only if objects fail with `GitLab limits requests ... try again later`, rerun
+  after that time.
 - If issue creation fails with an IID mismatch, stop: the token lacks
   admin/Owner rights.

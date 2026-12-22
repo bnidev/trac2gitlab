@@ -2,6 +2,7 @@ package server
 
 import (
 	"fmt"
+	"log/slog"
 	"path/filepath"
 	"sync"
 	"time"
@@ -22,6 +23,9 @@ type Job struct {
 	// Steps holds the live progress of this run's export steps or import
 	// phases. It lives in memory only, so counting objects costs no disk I/O.
 	Steps []pipeline.Step `json:"steps,omitempty"`
+	// Waiting says that the job waits for GitLab's request limit, "" when not.
+	Waiting      string `json:"waiting,omitempty"`
+	waitingUntil time.Time
 	// target is the GitLab project an execute writes to, "" for other jobs.
 	target string
 }
@@ -170,6 +174,20 @@ func (r *Jobs) progress(id string) *pipeline.Progress {
 	}
 }
 
+// limitWait logs that job id waits for GitLab's request limit and shows it in
+// the job until the wait is over.
+func (r *Jobs) limitWait(id string) func(text string, wait time.Duration) {
+	return func(text string, wait time.Duration) {
+		slog.Warn(text)
+		r.mu.Lock()
+		defer r.mu.Unlock()
+		if j, ok := r.byID[id]; ok {
+			j.append(text)
+			j.Waiting, j.waitingUntil = text, time.Now().Add(wait)
+		}
+	}
+}
+
 // Latest returns the most recently started job for a project, or nil.
 func (r *Jobs) Latest(project string) *Job {
 	r.mu.Lock()
@@ -187,6 +205,9 @@ func (r *Jobs) Latest(project string) *Job {
 		return nil
 	}
 	cp := *best
+	if cp.Status != "running" || time.Now().After(cp.waitingUntil) {
+		cp.Waiting = ""
+	}
 	cp.Log = append([]string(nil), best.Log...)
 	cp.Steps = append([]pipeline.Step(nil), best.Steps...)
 	return &cp

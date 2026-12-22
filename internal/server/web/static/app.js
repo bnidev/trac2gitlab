@@ -915,7 +915,7 @@ function renderJob() {
   logs.forEach(l => { l.textContent = (job.log || []).join("\n") || "…"; l.scrollTop = l.scrollHeight; });
   const title = titleCase(job.kind) + " " + job.status;
   const progress = progressText(job);
-  const detail = job.error || (job.status === "running" ? (progress ? progress + ". " : "Job " + job.id + " is running. ") + "This page updates every 2 seconds." : "Job " + job.id);
+  const detail = job.error || (job.status === "running" ? (progress ? progress + ". " : "Job " + job.id + " is running. ") + (job.waiting ? job.waiting + ". " : "") + "This page updates every 2 seconds." : "Job " + job.id);
   const bar = progressBar(job);
   if (job.kind === "export") {
     setBanner($("exportVerdict"), kind, title, detail, bar);

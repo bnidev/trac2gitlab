@@ -8,6 +8,7 @@ import (
 	"path/filepath"
 	"strconv"
 	"strings"
+	"time"
 
 	"gopkg.in/yaml.v3"
 )
@@ -28,6 +29,10 @@ type Config struct {
 	// step or import phase are done out of how many. It is runtime only and
 	// may be called from several goroutines at once.
 	Progress func(done, total int) `yaml:"-" json:"-"`
+	// OnLimitWait, when set, is told that a request to GitLab waits because of
+	// a request limit. Without it requests fail instead of waiting for long, so
+	// set it only where the user can see the wait. It is runtime only.
+	OnLimitWait func(text string, wait time.Duration) `yaml:"-" json:"-"`
 }
 
 // ReportProgress passes done/total to c.Progress when it is set.
