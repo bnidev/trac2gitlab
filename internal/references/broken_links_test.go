@@ -43,6 +43,12 @@ func TestSchemeLinks(t *testing.T) {
 		{in: "[[Ns:Gone|label]]", want: "[Ns:Gone label]", kept: "Ns:Gone"},
 		{in: "[[trac:wiki:Start|label]]", want: "[trac:wiki:Start label]", kept: "trac:wiki:Start"},
 		{in: "[[foo://bar|label]]", want: "[foo://bar label]", kept: "foo://bar"},
+		{in: "[[ http://example.org | x ]] [[ http://example.org|my label ]]", want: "[x](http://example.org) [my label](http://example.org)"},
+		{in: "[[ https://example.org/x ]] [[ mailto:a@b.c | mail ]]", want: "[https://example.org/x](https://example.org/x) [mail](mailto:a@b.c)"},
+		{in: "[[ ticket:3 | l ]] [[ ticket:3 ]] [[ ticket:99 | l ]]", want: "[l](" + issue + ") #3 [ticket:99 l]"},
+		{in: "[[ source:trunk/x | l ]] [[ milestone:1.0 ]]", want: "[source:trunk/x l] [milestone:1.0]"},
+		{in: "[[ Ns:Page | l ]] [[ wiki:Start | l ]]", want: "[l](" + page + ") [l](https://gl/g/p/-/wikis/Start)"},
+		{in: "[[ Ns:Gone | l ]]", want: "[Ns:Gone l]", kept: "Ns:Gone"},
 		{in: "`[[http://example.org|label]]`", want: "`[[http://example.org|label]]`"},
 	} {
 		exported := utils.TracToMarkdown(tc.in)

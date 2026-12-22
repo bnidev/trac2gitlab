@@ -11,7 +11,7 @@ const NoLinkForm = "this kind of Trac link is not converted"
 
 var (
 	// [[scheme:target]] or [[scheme:target|label]]. A leading ! is Trac's escape.
-	reSchemeLink = regexp.MustCompile(`!?\[\[([A-Za-z][\w.+-]*:[^\]|]+)(?:\|([^\]]*))?\]\]`)
+	reSchemeLink = regexp.MustCompile(`!?\[\[\s*([A-Za-z][\w.+-]*:[^\]|]+)(?:\|([^\]]*))?\]\]`)
 	// The schemes Trac links by default. It shows others as text.
 	reURL = regexp.MustCompile(`(?i)^(?:(?:https?|ftp|sftp|file|git|irc|news|smb|ssh|cvs|svn|svn\+ssh)://|mailto:)`)
 	// What the import resolves, or reports when it cannot.

@@ -27,6 +27,10 @@ func TestConvertWarnsAboutMacros(t *testing.T) {
 				"source:trunk/a(b) kept: " + NoLinkForm, "query:status=new kept: " + NoLinkForm, "comment:2 kept: " + NoLinkForm,
 			},
 		},
+		"spaces in link": {
+			in: "[[ source:trunk/x | l ]] [[ milestone:1.0 ]]", want: "[source:trunk/x l] [milestone:1.0]",
+			warnings: []string{"source:trunk/x kept: " + NoLinkForm, "milestone:1.0 kept: " + NoLinkForm},
+		},
 		"links for the import": {in: "[[ticket:3|x]] [[attachment:a b.png|x]] [[Ns:Page|x]]", want: `[ticket:3 x] [attachment:"a b.png" x] [x](Ns:Page.md)`},
 		"line break":           {in: "a[[BR]]b", want: "a  \nb"},
 		"toc":                  {in: "[[TOC]]", want: "[[_TOC_]]"},
