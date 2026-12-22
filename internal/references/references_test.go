@@ -159,6 +159,8 @@ func TestSlug(t *testing.T) {
 	// Slugs as GitLab 19.5 returned them for these titles.
 	for in, want := range map[string]string{
 		"Größe und Maß": "Größe-und-Maß", "a_b/Sub Page": "a_b/Sub-Page", "Foo  Bar": "Foo-Bar", "C++ (neu)": "C++-(neu)",
+		// Not seen there: from WikiPage#deep_title_squish in GitLab's source.
+		"Parent / My Page": "Parent/My-Page",
 	} {
 		if got := Slug(in); got != want {
 			t.Errorf("Slug(%q) = %q, want %q", in, got, want)

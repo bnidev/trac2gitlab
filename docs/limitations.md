@@ -127,6 +127,22 @@ show up before the import, and one that a new mapping resolves is gone.
   the run would change. One that already matches Trac is used as it is. The
   milestones a migration created are recorded in `data/trac-milestones.json`;
   without that file, a rerun treats them as existing content.
+- GitLab turns spaces in a wiki page name into dashes and ignores upper and lower
+  case. So Trac pages such as `My Page` and `My-Page`, or `Start` and `start`,
+  cannot both exist there. Preflight, and `migrate` with or without `--execute`,
+  name these pages and stop before anything is written. Either rename one of them
+  in Trac, delete `data/wiki` and export again, or leave one out with
+  [`wiki_exclude`](configuration.md#skipping-wiki-pages). If the names differ only
+  in case, links to the page you leave out open the other one.
+- `migrate` does not overwrite a wiki page that it imported from another Trac page,
+  for example after you change `wiki_exclude`. Rename or delete that page in
+  GitLab, then run again. `data/trac-wiki-pages.json` records which Trac page each
+  GitLab page comes from. Versions that did not write this file could replace one
+  of two such pages with the other. For their pages, the upper and lower case of
+  the GitLab page name and the footer with the author, date and version decide. If
+  these fit no page or more than one, `migrate` stops and names the page. If you
+  deleted the other page's export, and both pages have the same author, date and
+  version, this cannot be detected.
 - The wizard refuses Execute while another of its projects is executing into the
   same GitLab project. GitLab is asked which project it is, so another spelling
   of the URL, or the ID instead of the path, makes no difference. Afterwards the
