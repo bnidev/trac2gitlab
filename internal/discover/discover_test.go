@@ -2,8 +2,10 @@ package discover
 
 import (
 	"encoding/json"
+	"fmt"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -52,6 +54,27 @@ func TestRun(t *testing.T) {
 	}
 	if jdoe.Tickets != 1 || jdoe.Comments != 1 || jdoe.Wiki != 1 {
 		t.Fatalf("jdoe = %+v", jdoe)
+	}
+}
+
+func TestRunSkipsMissingOwners(t *testing.T) {
+	dir := t.TempDir()
+	if err := os.MkdirAll(filepath.Join(dir, "tickets"), 0755); err != nil {
+		t.Fatal(err)
+	}
+	for i, owner := range []string{"", "< default >", " < default > ", "jane"} {
+		ticket := fmt.Sprintf(`{"ID":%d,"Attributes":{"reporter":"jdoe","owner":%q}}`, i+1, owner)
+		if err := os.WriteFile(filepath.Join(dir, "tickets", fmt.Sprintf("ticket-%d.json", i+1)), []byte(ticket), 0644); err != nil {
+			t.Fatal(err)
+		}
+	}
+	result, err := Run(&config.Config{ExportOptions: config.ExportOptions{ExportDir: dir}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	want := []Author{{Name: "jane", Owned: 1}, {Name: "jdoe", Tickets: 4}}
+	if !slices.Equal(result.Authors, want) {
+		t.Fatalf("authors = %+v, want %+v", result.Authors, want)
 	}
 }
 

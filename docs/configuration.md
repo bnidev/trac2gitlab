@@ -120,7 +120,8 @@ Any of `trac_username`, `trac_display_name`, `trac_email`, or `hg_author` can
 match an author string. `confidence` is free text: `manual` for an entry typed by
 a person, `email` for one that `discover --match-gitlab` filled in from an exact
 email match. Several entries may name the same GitLab user. Unresolved authors become an explicit footer and are
-skipped by the author patch pass.
+skipped by the author patch pass. A mapped ticket owner becomes the assignee; any
+other owner is named in the issue text.
 
 Validate the mapping with:
 

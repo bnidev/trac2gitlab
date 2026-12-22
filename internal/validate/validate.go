@@ -176,6 +176,7 @@ func Run(client *gitlab.Client, cfg *config.Config) (*Report, error) {
 
 		checkIssueTimestamps(report, issue, ticket)
 		checkIssueAuthor(report, users, resolver, issue, ticket)
+		checkIssueOwner(report, users, resolver, issue, ticket)
 		checkIssueLabels(report, labelOpts, issue, ticket)
 		checkIssueMilestone(report, issue, ticket)
 	}
@@ -216,6 +217,29 @@ func checkIssueAuthor(report *Report, users *identity.Mapping, resolver *identit
 	}
 	if issue.Author == nil || issue.Author.ID != expected {
 		report.warn("issue #%d author not patched (want user %d)", ticket.ID, expected)
+	}
+}
+
+// checkIssueOwner warns when a mapped owner is not the assignee, and when an
+// owner is neither the assignee nor named in the text.
+func checkIssueOwner(report *Report, users *identity.Mapping, resolver *identity.Resolver, issue *gitlab.Issue, ticket importer.IssueRaw) {
+	owner := ticket.Owner()
+	if owner == "" {
+		return
+	}
+	expected := int64(0)
+	if users != nil {
+		expected = importer.ResolveAuthor(users, resolver, owner)
+	}
+	if expected != 0 && importer.IsAssigned(issue, expected) {
+		return
+	}
+	named := strings.Contains(issue.Description, importer.OwnerNote(owner))
+	switch {
+	case !named:
+		report.warn("issue #%d does not keep the Trac owner %s: neither assigned nor named in the text", ticket.ID, owner)
+	case expected != 0:
+		report.warn("issue #%d is not assigned to the Trac owner %s (want user %d); the text names them", ticket.ID, owner, expected)
 	}
 }
 

@@ -57,6 +57,10 @@ cannot preserve them, the migration must not start. There is no
      the user for the correct username or to mark the entry unresolved; never
      pick a similar name yourself. If it says the lookup failed, the mapping is
      unverified, not wrong: fix the access and rerun.
+   - A `Notification emails` warning means the import will email real people,
+     because mapped ticket owners become assignees. Ask the user whether to turn
+     off email notifications in the GitLab project first; do not decide it
+     yourself.
    - Never invent a GitLab user.
    - Record the decision.
 

@@ -38,7 +38,8 @@ Read-only against both systems.
 3. **Interpret.**
    - **Errors** — missing issues/notes/attachments/wiki pages, or missing
      objects referenced by mappings. `FAIL`.
-   - **Warnings** — timestamp drift, author not patched, missing labels,
+   - **Warnings** — timestamp drift, author not patched, owner not
+     assigned, missing labels,
      unlinked attachments. Decide with the user whether each is acceptable.
    - **Conversion warnings** — Trac markup the export kept or changed, from
      `data/conversion-warnings.json`, grouped by ticket and wiki page. They make
@@ -50,6 +51,8 @@ Read-only against both systems.
 4. **Remediate and rerun.**
    - Missing content: fix the cause and rerun `migrate` (idempotent).
    - Author warnings: rerun `patch`, then `validate`.
+   - Owner warnings: the owner cannot read the GitLab project, or somebody changed
+     the assignee. Give the owner access and rerun `migrate`, or accept it.
    - Timestamp drift: compare the Trac value with the GitLab value; if it is a
      real limitation, document it; do not silently accept a migration-date
      fallback.

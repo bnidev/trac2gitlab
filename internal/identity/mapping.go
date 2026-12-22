@@ -32,6 +32,17 @@ func (u User) Aliases() []string {
 	return nonEmpty(u.TracUsername, u.TracDisplayName, u.TracEmail, u.HgAuthor)
 }
 
+// TracOwner returns the person in a ticket's owner field, or "" when there is
+// none. Trac stores its placeholder "< default >" when a ticket was created
+// for the component's default owner and that was never filled in.
+func TracOwner(value string) string {
+	value = strings.TrimSpace(value)
+	if value == "< default >" {
+		return ""
+	}
+	return value
+}
+
 // Mapping is an alias index over mappings/users.yaml.
 type Mapping struct {
 	users   map[string]User

@@ -116,6 +116,9 @@ the log and `projects/my-project/state/migration.yaml`.
 
 ## Write to GitLab
 
+GitLab emails people about the issues they get assigned. See
+[Limitations](limitations.md#gitlab-api) for how to prevent that.
+
 ```bash
 ./trac2gitlab migrate --project-dir projects/my-project --execute
 ```

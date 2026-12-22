@@ -61,6 +61,7 @@ func ImportIssues(client *gitlab.Client, config *config.Config) (Result, error) 
 		return result, err
 	}
 	resolver := identity.NewResolver(client, project.ID)
+	owners := &ownerAssigner{client: client, projectID: project.ID, users: users, resolver: resolver, refused: map[int64]bool{}}
 
 	slog.Info("Starting issue import...", "project", project.Name, "projectID", project.ID)
 
@@ -116,11 +117,20 @@ func ImportIssues(client *gitlab.Client, config *config.Config) (Result, error) 
 			slog.Error("Skipping issue", "ID", flat.ID, "errorMsg", err)
 			continue
 		}
-		// GitLab strips blank space at the end, which would otherwise differ here.
-		flat.Description = linkAttachments(strings.TrimRight(flat.Description, " \t\r\n"), ticket, attachments)
+		text := flat.Description
+		describe := func(ownerInText bool) string {
+			description := text
+			if ownerInText {
+				description = withOwnerFooter(description, flat.Owner)
+			}
+			// GitLab strips blank space at the end, which would otherwise differ here.
+			return linkAttachments(strings.TrimRight(description, " \t\r\n"), ticket, attachments)
+		}
 
 		existingIssue, err := client.GetIssue(project.ID, flat.ID)
 		if err != nil {
+			ownerID := owners.userID(flat.Owner)
+			flat.Description = describe(flat.Owner != "" && ownerID == 0)
 			slog.Debug("Importing new issue", "ID", flat.ID, "Title", flat.Title)
 			if config.DryRun {
 				slog.Info("dry-run: would create issue", "ID", flat.ID, "Title", flat.Title)
@@ -141,14 +151,18 @@ func ImportIssues(client *gitlab.Client, config *config.Config) (Result, error) 
 				continue
 			}
 			labelOptions := gitlab.LabelOptions(flat.Labels)
-			created, err := client.CreateIssue(project.ID, &gitlab.CreateIssueOptions{
+			createOpts := &gitlab.CreateIssueOptions{
 				IID:         &flat.ID,
 				Title:       &flat.Title,
 				Description: &flat.Description,
 				CreatedAt:   flat.CreatedAt,
 				MilestoneID: &flat.MileStoneID,
 				Labels:      &labelOptions,
-			})
+			}
+			if ownerID != 0 {
+				createOpts.AssigneeIDs = &[]int64{ownerID}
+			}
+			created, err := client.CreateIssue(project.ID, createOpts)
 			if err != nil {
 				result.fail(err)
 				slog.Error("Failed to create issue", "ID", flat.ID, "errorMsg", err)
@@ -159,6 +173,18 @@ func ImportIssues(client *gitlab.Client, config *config.Config) (Result, error) 
 				result.fail(err)
 				slog.Error("IID mismatch", "ID", flat.ID, "got", created.IID)
 				continue
+			}
+
+			if ownerID != 0 && !owners.accepted(created, flat.Owner, ownerID) {
+				flat.Description = describe(true)
+				if _, err := client.UpdateIssue(project.ID, flat.ID, &gitlab.UpdateIssueOptions{
+					Description: &flat.Description,
+					UpdatedAt:   flat.UpdatedAt,
+				}); err != nil {
+					result.fail(err)
+					slog.Error("Failed to name the owner in the issue", "ID", flat.ID, "errorMsg", err)
+					continue
+				}
 			}
 
 			// Update the issue status, because it cant be set on create.
@@ -183,6 +209,14 @@ func ImportIssues(client *gitlab.Client, config *config.Config) (Result, error) 
 		}
 
 		slog.Debug("Issue already exists, checking for updates", "ID", flat.ID, "Title", flat.Title)
+
+		ownerInText, err := owners.assignExisting(existingIssue, flat, config.DryRun)
+		if err != nil {
+			result.fail(err)
+			slog.Error("Skipping issue", "ID", flat.ID, "errorMsg", err)
+			continue
+		}
+		flat.Description = describe(ownerInText)
 
 		updateOpts := &gitlab.UpdateIssueOptions{}
 		needsUpdate := false
@@ -353,7 +387,7 @@ func ConvertToFlatIssue(data []byte, milestoneID func(title string) int64, label
 		UpdatedAt:   &updatedAt,
 		ClosedAt:    &closedAt,
 		Reporter:    raw.Attributes.Reporter,
-		Owner:       raw.Attributes.Owner,
+		Owner:       raw.Owner(),
 		Description: raw.Attributes.Description,
 		Status:      raw.Attributes.Status,
 		MileStoneID: milestoneID(raw.Attributes.Milestone),

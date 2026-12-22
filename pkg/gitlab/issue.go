@@ -9,6 +9,9 @@ import (
 // Issue represents a GitLab issue, here it is aliased to the GitLab client type for easier usage.
 type Issue = gitlab_client.Issue
 
+// IssueAssignee is a user an issue is assigned to.
+type IssueAssignee = gitlab_client.IssueAssignee
+
 // GetIssue retrieves a specific issue by its ID from the specified project.
 func (c *Client) GetIssue(projectID any, issueID int64) (*Issue, error) {
 	issue, _, err := c.git.Issues.GetIssue(projectID, issueID)

@@ -38,6 +38,7 @@ Trac data is read over **XML-RPC**. GitLab writes go through the **REST API**.
 ## What it preserves
 
 - Ticket title, description, creation/close time, state, milestones
+- Ticket owner, as the assignee or in the issue text
 - Ticket comments with their original timestamps
 - Ticket and wiki attachments (uploaded and linked)
 - Wiki pages (latest version; original author/date in a footer)

@@ -81,6 +81,7 @@ func Run(cfg *config.Config) *Report {
 
 	// resolver looks up the mapped usernames once the target project is known.
 	var resolver *identity.Resolver
+	emailsEnabled := false
 	client, err := gitlab.NewGitLabClient(cfg)
 	if err != nil {
 		report.fail("create GitLab client: %v", err)
@@ -95,6 +96,7 @@ func Run(cfg *config.Config) *Report {
 		} else {
 			report.GitLabOK = true
 			resolver = identity.NewResolver(client, project.ID)
+			emailsEnabled = project.EmailsEnabled
 			checkGitLabRole(report, client, project.ID)
 			issues, err := client.ListProjectIssues(project.ID)
 			if err != nil {
@@ -125,12 +127,17 @@ func Run(cfg *config.Config) *Report {
 		}
 		if result, err := discover.Run(cfg); err != nil {
 			report.notice("New authors", "could not compare the authors with the export: %v", err)
-		} else if missing := discover.Unlisted(result, users); len(missing) > 0 {
-			names := make([]string, 0, len(missing))
-			for _, author := range missing {
-				names = append(names, author.Name)
+		} else {
+			if missing := discover.Unlisted(result, users); len(missing) > 0 {
+				names := make([]string, 0, len(missing))
+				for _, author := range missing {
+					names = append(names, author.Name)
+				}
+				report.notice("New authors", "not in mappings/users.yaml (%d): %s. Their content gets an explicit footer; run Discover authors again to add them", len(names), firstTen(names))
 			}
-			report.notice("New authors", "not in mappings/users.yaml (%d): %s. Their content gets an explicit footer; run Discover authors again to add them", len(names), firstTen(names))
+			if emailsEnabled {
+				checkOwnerEmails(report, result, users)
+			}
 		}
 	}
 
@@ -171,6 +178,20 @@ func checkGitLabUsers(report *Report, resolver *identity.Resolver, users *identi
 		names = append(names, fmt.Sprintf("%s (%s)", user.GitLab, user.Key))
 	}
 	report.notice("GitLab users", "mapped usernames not found in GitLab (%d): %s. Their authorship will not be restored; correct the username in mappings/users.yaml or mark the entry unresolved", len(names), strings.Join(names, ", "))
+}
+
+// checkOwnerEmails warns that the import will email real people: GitLab
+// notifies an assignee about the new issue, its comments and its closing.
+func checkOwnerEmails(report *Report, result *discover.Result, users *identity.Mapping) {
+	owned := 0
+	for _, author := range result.Authors {
+		if user, ok := users.Resolve(author.Name); ok && user.Resolved() {
+			owned += author.Owned
+		}
+	}
+	if owned > 0 {
+		report.notice("Notification emails", "tickets with a mapped owner (%d) get assigned, and GitLab emails the assignees about each issue and its comments. To prevent that, turn off email notifications in the GitLab project settings during the migration", owned)
+	}
 }
 
 func firstTen(names []string) string {
