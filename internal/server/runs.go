@@ -43,6 +43,7 @@ func (s *Server) handleDryRun(w http.ResponseWriter, r *http.Request) {
 	cfg.DryRun = true
 	s.log(r, "dry-run", "projectDir", dir)
 	job, err := s.Jobs.Start(dir, "dry-run", func(j *Job) error {
+		cfg.OnLimitWait = s.Jobs.limitWait(j.ID)
 		_, err := pipeline.Migrate(&cfg, s.Jobs.progress(j.ID))
 		return err
 	})
@@ -65,6 +66,7 @@ func (s *Server) handleValidateRun(w http.ResponseWriter, r *http.Request) {
 	}
 	s.log(r, "validate", "projectDir", dir)
 	job, err := s.Jobs.Start(dir, "validate", func(j *Job) error {
+		cfg.OnLimitWait = s.Jobs.limitWait(j.ID)
 		return runValidate(&cfg, func(line string) { s.Jobs.Append(j.ID, line) })
 	})
 	if err != nil {
@@ -116,6 +118,7 @@ func (s *Server) handleExecute(w http.ResponseWriter, r *http.Request) {
 	cfg.DryRun = false
 	s.log(r, "execute", "projectDir", dir)
 	job, err := s.Jobs.StartExecute(dir, target, result.StartedAt, func(j *Job) error {
+		cfg.OnLimitWait = s.Jobs.limitWait(j.ID)
 		_, err := pipeline.Migrate(&cfg, s.Jobs.progress(j.ID))
 		return err
 	})

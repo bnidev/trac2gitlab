@@ -31,6 +31,10 @@ projects/<name>/
 └── work/
 ```
 
+A new project only has `migration.yaml`. The other files and folders
+appear when a step needs them. The export creates `mappings/`, so you can copy
+the [changeset mapping](configuration.md#changeset-mapping) there.
+
 ## Phases
 
 `migrate` runs these phases in order, skipping disabled ones:
@@ -125,13 +129,14 @@ GitLab host.
 trac2gitlab patch --project-dir projects/my-project
 ```
 
-Paste the output into the GitLab host shell. The block writes
-`/tmp/patch_authors.rb` inside the container, runs `gitlab-rails runner`, and
-deletes it. Use `--container <name>` if the container is not `gitlab`, or
-`--omnibus` on a host install (Linux package). In the web wizard, the Patch &
-validate step offers the same choice, "Docker container" (the default) or
-"Installed on the host", and generates the same script as the CLI. When the
-dry-run looks right:
+Paste the output into the GitLab host shell. The block passes its code directly
+to `gitlab-rails runner` inside the container. It leaves no file behind, and
+blocks of several projects can run at the same time. If the runner fails, the
+block ends with its exit status. Use `--container <name>` if the container is
+not `gitlab`, or `--omnibus` on a host install (Linux package). In the web
+wizard, the Patch & validate step offers the same choice, "Docker container"
+(the default) or "Installed on the host", and generates the same script as the
+CLI. When the dry-run looks right:
 
 ```bash
 trac2gitlab patch --project-dir projects/my-project --apply

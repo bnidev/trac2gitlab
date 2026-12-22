@@ -78,8 +78,8 @@ func TestCheckCommits(t *testing.T) {
 				t.Errorf("%d requests, want %d", got, tc.requests)
 			}
 			detail := strings.Join(report.Warnings, "")
-			if len(report.Errors) > 0 || (detail == "") != (tc.want == "") || !strings.Contains(detail, tc.want) {
-				t.Errorf("warnings %q, errors %q; want %q", report.Warnings, report.Errors, tc.want)
+			if len(report.Failures) > 0 || (detail == "") != (tc.want == "") || !strings.Contains(detail, tc.want) {
+				t.Errorf("warnings %q, errors %q; want %q", report.Warnings, report.Errors(), tc.want)
 			}
 		})
 	}

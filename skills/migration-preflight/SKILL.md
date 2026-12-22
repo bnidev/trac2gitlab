@@ -34,7 +34,7 @@ cannot preserve them, the migration must not start. There is no
    |---|---|---|
    | `READY` | all checks pass | proceed |
    | `READY WITH WARNINGS` | non-empty target, incomplete export, unresolved users, mapped GitLab usernames that do not exist, plugin version, etc. | list every warning and get explicit acceptance |
-   | `NOT READY` | Trac unreachable/methods missing, GitLab unreachable, identity file missing, target content (issue, milestone, or wiki page) would be overwritten, Trac wiki pages that would become the same GitLab page | stop; fix and rerun |
+   | `NOT READY` | Trac unreachable/methods missing, GitLab unreachable, identity file missing or unusable, target content (issue, milestone, or wiki page) would be overwritten, Trac wiki pages that would become the same GitLab page | stop; fix and rerun |
    | `BLOCKED` | current role cannot set historical timestamps | stop; no target writes |
 
 4. **Permission gate.**

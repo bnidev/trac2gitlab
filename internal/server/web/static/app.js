@@ -612,7 +612,7 @@ function renderPreflight() {
       ok: "You can continue to the dry-run.",
       warn: "You can continue to the dry-run. Review the warnings first; they will not block execution.",
       fail: "Execute stays locked. Fix " + ((pre.checks || []).filter(c => c.state === "fail").map(c => c.name).join(", ") || "the failing checks") +
-        " using the result in each row (usually the Connect settings or the token's role), then run preflight again.",
+        " using the result in each row, then run preflight again.",
     }[kind] || "";
     setBanner($("verdict"), kind, pre.verdict || "UNKNOWN VERDICT", detail);
   }
@@ -731,8 +731,7 @@ async function saveUsers() {
   return saved;
 }
 
-async function loadUsers() {
-  app.users = await apiJSON("/api/users");
+function renderUsersVerdict() {
   if (app.users.error) setBanner($("usersVerdict"), "fail", "mappings/users.yaml does not parse", app.users.error);
   else if (!app.users.exists) setBanner($("usersVerdict"), "", "No mapping yet", "Run the export, then Discover authors.");
   else {
@@ -742,6 +741,18 @@ async function loadUsers() {
     else if (un) setBanner($("usersVerdict"), "warn", un + " of " + app.users.users.length + " authors unresolved", "Type their GitLab usernames in the table and press Validate, or leave a field empty to keep the “Originally by” footer.");
     else setBanner($("usersVerdict"), "ok", "All " + app.users.users.length + " authors mapped", "Press Validate to confirm they exist in GitLab.");
   }
+}
+
+// The banner may hold the result of Discover or Validate. With keepBanner it is
+// only replaced when the number of new authors changed.
+let usersSeq = 0;
+async function loadUsers(keepBanner = false) {
+  const seq = ++usersSeq;
+  const users = await apiJSON("/api/users");
+  if (seq !== usersSeq) return; // a newer request superseded this answer
+  const same = (users.newAuthors || 0) === (app.users?.newAuthors || 0);
+  app.users = users;
+  if (!keepBanner || !same) renderUsersVerdict();
   // The table can reload while someone types in it, when an export ends. Their
   // text is in the draft; put the caret back too.
   const el = document.activeElement, key = el?.dataset?.user;
@@ -923,7 +934,7 @@ function renderJob() {
   logs.forEach(l => { l.textContent = (job.log || []).join("\n") || "…"; l.scrollTop = l.scrollHeight; });
   const title = trouble ? trouble.title : titleCase(job.kind) + " " + job.status;
   const progress = progressText(job);
-  const detail = trouble ? trouble.text : job.error || (job.status === "running" ? (progress ? progress + ". " : "Job " + job.id + " is running. ") + "This page updates every 2 seconds." : "Job " + job.id);
+  const detail = trouble ? trouble.text : job.error || (job.status === "running" ? (progress ? progress + ". " : "Job " + job.id + " is running. ") + (job.waiting ? job.waiting + ". " : "") + "This page updates every 2 seconds." : "Job " + job.id);
   const bar = trouble ? "" : progressBar(job);
   if (job.kind === "export") {
     setBanner($("exportVerdict"), kind, title, detail, bar);
@@ -939,10 +950,12 @@ function renderJob() {
   if (job.kind === "dry-run" || job.kind === "execute") renderPlan();
 }
 
+let countsSeq = 0;
 async function loadExportCounts() {
-  const el = $("exportCounts");
+  const el = $("exportCounts"), seq = ++countsSeq;
   try {
     const sum = await apiJSON("/api/export/summary");
+    if (seq !== countsSeq) return; // a newer request superseded this answer
     app.exportSum = sum;
     renderPlan();
     renderConversion(sum.exists ? sum.conversion : null);
@@ -952,7 +965,10 @@ async function loadExportCounts() {
       sum.attachments + " attachments, " + sum.wikiPages + " wiki pages" +
       (sum.wikiExcluded ? " (" + sum.wikiExcluded + " more excluded)" : "") + ".";
     el.hidden = false;
-  } catch { el.hidden = true; renderConversion(null); renderChangesets(null); }
+  } catch {
+    if (seq !== countsSeq) return;
+    el.hidden = true; renderConversion(null); renderChangesets(null);
+  }
 }
 
 // renderChangesets shows how many comments of Trac's commit updater have a Git
@@ -964,6 +980,7 @@ function renderChangesets(c) {
   const text = total + (total === 1 ? " changeset comment, " : " changeset comments, ") + c.imported + " with a Git commit in the mapping. " + (c.text ? c.text + ". " : "");
   el.innerHTML = icon("info") + "<span>" + esc(text) +
     (c.missingFile ? "To import them, save the mapping as <code>" + esc(c.missingFile) + "</code> in the project directory. " : "") +
+    (c.missingDir ? "The folder <code>" + esc(c.missingDir) + "</code> does not exist yet, so create it first. " : "") +
     (c.leftOut ? '<a href="https://bnidev.github.io/trac2gitlab/configuration#changeset-mapping" target="_blank" rel="noopener">How to build the mapping</a>' : "") + "</span>";
 }
 
@@ -1399,17 +1416,22 @@ function setWikiGlobError(msg) {
 async function saveWiki() {
   const w = app.wiki;
   if (!w || !wikiDirty()) return;
-  await busy($("saveWiki"), "Saving…", async () => {
+  const saved = await busy($("saveWiki"), "Saving…", async () => {
     try {
       const res = await api("/api/wiki/exclusions", {method: "PUT", body: JSON.stringify(w.draft)});
       if (!res.ok) throw new Error(await errText(res));
       await loadWiki();
       setNote($("wikiResult"), "ok", "Saved to migration.yaml. Files already exported stay in data/wiki, but import and validate skip excluded pages.");
+      return true;
     } catch (e) {
       setNote($("wikiResult"), "fail", "Could not save. " + netMessage(e));
     }
   });
   renderWiki();
+  if (!saved) return;
+  // The counts, the conversion warnings and the new authors leave out excluded pages.
+  await Promise.all([loadExportCounts(), loadUsers(true).catch(() => {})]);
+  renderSteps();
 }
 
 // ---- Select project ----
