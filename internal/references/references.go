@@ -184,7 +184,7 @@ var (
 	changesetMarker  = regexp.MustCompile("\x00C(\\d+)\x00")
 	wikiLabelRe      = regexp.MustCompile(`(?i)\[wiki:([^\s\]]+)\s+([^\]]+)\]`)
 	wikiBracketRe    = regexp.MustCompile(`(?i)\[wiki:([^\]]+)\]`)
-	wikiPrefixRe     = regexp.MustCompile(`(?i)\bwiki:([^\s\]]+)`)
+	wikiPrefixRe     = regexp.MustCompile(`(?i)(\battachment:(?:"[^"\n]*"?:|[^\s"]*?:)?)?\bwiki:([^\s\]]+)`)
 	wikiMdLinkRe     = regexp.MustCompile(`\[([^\]]+)\]\(([^)]+)\.md\)`)
 	// The export writes a quoted page name as [Label](<Page Name.md#section>).
 	wikiAngleLinkRe = regexp.MustCompile(`\]\(<([^<>\n]+?)\.md(?:#([^<>\n]*))?>\)`)
@@ -336,7 +336,11 @@ func (r *Refs) rewriteText(text string) string {
 		return m
 	})
 	text = wikiPrefixRe.ReplaceAllStringFunc(text, func(m string) string {
-		page := wikiPrefixRe.FindStringSubmatch(m)[1]
+		sub := wikiPrefixRe.FindStringSubmatch(m)
+		page := sub[2]
+		if sub[1] != "" { // attachment:file:wiki:Page is a file of that page
+			return m
+		}
 		if url, ok := r.wikiURL(page); ok {
 			return fmt.Sprintf("[%s](%s)", page, url)
 		}

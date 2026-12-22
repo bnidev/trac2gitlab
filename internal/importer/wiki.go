@@ -278,12 +278,12 @@ func wikiAttachmentKey(page, filename string) string {
 	return page + "|" + strings.TrimPrefix(filename, page+"/")
 }
 
-// resolveWikiAttachmentRefs points [[Image(file)]] and attachment:"file" in a
+// resolveWikiAttachmentRefs points [[Image(file)]] and attachment:file in a
 // page at the page's uploaded attachments, like an issue description. What it
 // cannot resolve is kept and returned.
 func resolveWikiAttachmentRefs(text, page string, index map[string]wikiAttachmentRecord) (string, []string) {
 	return resolveAttachmentRefs(text, func(name string) (string, bool) {
-		record, ok := index[wikiAttachmentKey(page, name)]
+		record, ok := index[wikiAttachmentKey(page, ownFile(name, "wiki", page))]
 		return record.URL, ok && record.URL != ""
 	})
 }

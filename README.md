@@ -27,7 +27,7 @@ configuration, CLI reference, migration flow, and limitations.
 - Import milestones into GitLab projects (updates if already exist and content differs)
 - Import issues into GitLab projects (updates if already exist and content differs)
 - Import ticket comments with original timestamps; note authors are recorded for the author patch pass
-- Upload ticket attachments and link them from issue descriptions
+- Upload ticket attachments and link them from issue descriptions and comments
 - Import wiki pages and attachments (latest version; original author/date recorded in a footer)
 - Rewrite ticket IDs and changeset references using explicit mapping files
 - Map Trac fields to GitLab labels (`trac:type:defect`, `trac:priority:major`, ...)
