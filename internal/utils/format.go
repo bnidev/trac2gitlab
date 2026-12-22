@@ -69,6 +69,10 @@ func ConvertTracToMarkdown(input string) (string, []string) {
 	// Horizontal rule
 	input = regexp.MustCompile(`(?m)^----\s*$`).ReplaceAllString(input, `---`)
 
+	// [[http://url|label]], [[ticket:3|label]], [[source:trunk]]: before the next
+	// rule, which would match inside the double brackets.
+	input = convertSchemeLinks(input, code.restore, warn)
+
 	// External links: [http://url Label]
 	input = regexp.MustCompile(`\[(https?://[^\s\]]+)\s+([^\]]+)\]`).ReplaceAllString(input, `[$2]($1)`)
 

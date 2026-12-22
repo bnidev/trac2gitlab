@@ -125,7 +125,12 @@ func TestKeptReferencesInText(t *testing.T) {
 		"unknown section text": {in: "wiki:Gone#a", want: []string{"wiki:Gone#a" + noPage}},
 		"unknown link in code": {in: "`[a](Gone.md)`"},
 		"external .md link":    {in: "[a](https://h/Gone.md) [https://h/Gone.md a] [a](<https://h/G.md#b>)"},
-		"links no wiki page":   {in: "[[#anchor|a]] [[source:trunk/x|a]]"},
+		"reported by export":   {in: "[[#anchor|a]] [[source:trunk/x|a]]"},
+		"url links":            {in: "[[http://example.org|a]] [[mailto:a@b.c|a]]"},
+		"unknown ticket link":  {in: "[[ticket:9|a]]", want: []string{"ticket:9" + noTicket}},
+		"unknown scheme":       {in: "[[Ns:Gone|a]]", want: []string{"Ns:Gone" + noPage}},
+		"unknown scheme once":  {in: "[[trac:ticket:9|a]]", want: []string{"trac:ticket:9" + noPage}},
+		"older export":         {in: "[a](source:trunk/x.md)", want: []string{"source:trunk/x kept: " + utils.NoLinkForm}},
 	} {
 		t.Run(name, func(t *testing.T) {
 			cfg := keptFixture(t, tc.in, "", "")

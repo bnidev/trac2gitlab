@@ -92,7 +92,7 @@ func TestWikiLinksOfOlderExports(t *testing.T) {
 		`| [[Start\|label](Start\|label.md)] | b |`:    "| [label](" + start + ") | b |",
 		"[[Start](Start.md)]":                          "[[Start](" + start + ")]",
 		"[[Gone|label](Gone|label.md)]":                "[[Gone|label](Gone|label.md)]",
-		"[[x](https://h/a.md)] [[x](https://h/a|.md)]": "[[x](https://h/a.md)] [[x](https://h/a|.md)]",
+		"[[x](https://h/a.md)] [[x](https://h/a.md|)]": "[[x](https://h/a.md)] [x](https://h/a.md)",
 	} {
 		if got := r.Rewrite(in); got != want {
 			t.Errorf("%q:\n got %q\nwant %q", in, got, want)

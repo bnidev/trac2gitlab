@@ -46,6 +46,7 @@ func TestTicketReferences(t *testing.T) {
 		"[ticket:3](ticket:3.md)":                     "#3",
 		"[the bug](ticket:3.md)":                      "[the bug](" + issue3 + ")",
 		"[comment:1:ticket:3](comment:1:ticket:3.md)": "[comment 1 of #3](" + issue3 + ")",
+		"[gone](ticket:9.md)":                         "[ticket:9 gone]",
 		"[see ticket:3](https://trac/x)":              "[see #3](https://trac/x)",
 	} {
 		if got := r.Rewrite(in); got != want {
@@ -53,7 +54,7 @@ func TestTicketReferences(t *testing.T) {
 		}
 	}
 	for _, in := range []string{
-		"ticket:9", "[ticket:9 gone]", "comment:2:ticket:9", "[gone](ticket:9.md)", "comment:2",
+		"ticket:9", "[ticket:9 gone]", "comment:2:ticket:9", "comment:2",
 		"`ticket:3`", "```\nticket:3 comment:2:ticket:2\n```",
 		"https://trac/search?q=ticket:3", "[x](https://trac/ticket:3)", "<https://trac/a:ticket:3>",
 		"[[Image(ticket:3:shot.png)]]", "ticket:3:shot.png", "attachment:shot.png:ticket:3", `attachment:"a b.png:ticket:3"`,

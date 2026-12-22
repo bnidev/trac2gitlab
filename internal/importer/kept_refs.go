@@ -30,7 +30,7 @@ func LoadWarnings(cfg *config.Config) (warnings []trac.ConversionWarning, found 
 	return exporter.SortWarnings(append(warnings, kept...)), found, nil
 }
 
-const noWikiPage = "no imported wiki page with that name"
+const noWikiPage = references.NoWikiPage
 
 var reMacroLink = regexp.MustCompile(`^\[\[(\w+)\]\] changed to a page link`)
 
@@ -58,8 +58,13 @@ func KeptReferences(cfg *config.Config) ([]trac.ConversionWarning, error) {
 		}
 	}
 	var warnings []trac.ConversionWarning
-	add := func(where trac.ConversionWarning, text string, attachments []string, noAttachment string) {
-		messages := keptReferences(text, cfg.References.Enabled)
+	add := func(where trac.ConversionWarning, exported, text string, attachments []string, noAttachment string) {
+		var messages []string
+		for _, link := range refs.KeptLinks(exported) {
+			messages = append(messages, link.Target+" kept: "+link.Reason)
+			text = strings.ReplaceAll(text, link.Start(), "") // reported once
+		}
+		messages = append(messages, keptReferences(text, cfg.References.Enabled)...)
 		for _, ref := range attachments {
 			messages = append(messages, ref+" kept: "+noAttachment)
 		}
@@ -92,7 +97,7 @@ func KeptReferences(cfg *config.Config) ([]trac.ConversionWarning, error) {
 		}
 		const noAttachment = "it matches no uploaded attachment of this ticket"
 		text, kept := ticketText(refs, ticket.Attributes.Description, ticketAttachmentURL(id, uploaded))
-		add(trac.ConversionWarning{Ticket: id, Field: trac.FieldDescription}, text, kept, noAttachment)
+		add(trac.ConversionWarning{Ticket: id, Field: trac.FieldDescription}, ticket.Attributes.Description, text, kept, noAttachment)
 
 		for _, comment := range ticket.Comments {
 			body, ok := CommentBody(comment)
@@ -104,7 +109,7 @@ func KeptReferences(cfg *config.Config) ([]trac.ConversionWarning, error) {
 				where.Comment = trac.CommentNumber(*comment.OldValue)
 			}
 			text, kept := ticketText(refs, body, ticketAttachmentURL(id, uploaded))
-			add(where, text, kept, noAttachment)
+			add(where, body, text, kept, noAttachment)
 		}
 	}
 
@@ -128,7 +133,7 @@ func KeptReferences(cfg *config.Config) ([]trac.ConversionWarning, error) {
 			return nil, fmt.Errorf("read wiki page %q: %w", name, err)
 		}
 		text, kept := resolveWikiAttachmentRefs(string(content), name, uploaded)
-		add(trac.ConversionWarning{Page: name, Version: page.Meta.Version, Field: trac.FieldPage}, refs.Rewrite(text), kept, "it matches no uploaded attachment of this page")
+		add(trac.ConversionWarning{Page: name, Version: page.Meta.Version, Field: trac.FieldPage}, string(content), refs.Rewrite(text), kept, "it matches no uploaded attachment of this page")
 	}
 	return exporter.SortWarnings(warnings), nil
 }

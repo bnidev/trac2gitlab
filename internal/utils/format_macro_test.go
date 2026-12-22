@@ -18,13 +18,22 @@ func TestConvertWarnsAboutMacros(t *testing.T) {
 		"no arguments": {in: "[[TitleIndex]]", want: "[TitleIndex](TitleIndex.md)", warnings: []string{
 			"[[TitleIndex]] changed to a page link: this Trac macro has no Markdown form",
 		}},
-		"page link":   {in: "[[Page]] [[Page|label]]", want: "[Page](Page.md) [label](Page.md)"},
-		"line break":  {in: "a[[BR]]b", want: "a  \nb"},
-		"toc":         {in: "[[TOC]]", want: "[[_TOC_]]"},
-		"image":       {in: "[[Image(x.png)]]", want: "[[Image(x.png)]]"}, // resolved by the importer
-		"escaped":     {in: "![[X(a)]]", want: "![[X(a)]]"},
-		"inline code": {in: "`[[X(a)]]` {{{[[X(b)]]}}}", want: "`[[X(a)]]` `[[X(b)]]`"},
-		"code block":  {in: "{{{\n[[X(a)]]\n}}}", want: "```\n[[X(a)]]\n```"},
+		"page link": {in: "[[Page]] [[Page|label]]", want: "[Page](Page.md) [label](Page.md)"},
+		"url link":  {in: "[[http://example.org|label]] [[mailto:a@b.c]]", want: "[label](http://example.org) [mailto:a@b.c](mailto:a@b.c)"},
+		"object links": {
+			in:   "[[source:trunk/a(b)|label]] [[query:status=new]] [[comment:2|x]]",
+			want: "[source:trunk/a(b) label] [query:status=new] [comment:2 x]",
+			warnings: []string{
+				"source:trunk/a(b) kept: " + NoLinkForm, "query:status=new kept: " + NoLinkForm, "comment:2 kept: " + NoLinkForm,
+			},
+		},
+		"links for the import": {in: "[[ticket:3|x]] [[attachment:a b.png|x]] [[Ns:Page|x]]", want: `[ticket:3 x] [attachment:"a b.png" x] [x](Ns:Page.md)`},
+		"line break":           {in: "a[[BR]]b", want: "a  \nb"},
+		"toc":                  {in: "[[TOC]]", want: "[[_TOC_]]"},
+		"image":                {in: "[[Image(x.png)]]", want: "[[Image(x.png)]]"}, // resolved by the importer
+		"escaped":              {in: "![[X(a)]]", want: "![[X(a)]]"},
+		"inline code":          {in: "`[[X(a)]]` {{{[[X(b)]]}}}", want: "`[[X(a)]]` `[[X(b)]]`"},
+		"code block":           {in: "{{{\n[[X(a)]]\n}}}", want: "```\n[[X(a)]]\n```"},
 		"kept toc once": {in: "[[TOC(Other)]]", want: "[[TOC(Other)]]", warnings: []string{
 			"[[TOC(Other)]] kept: GitLab's table of contents cannot list other pages",
 		}},
