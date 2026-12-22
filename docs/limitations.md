@@ -84,6 +84,10 @@ in GitLab after the migration.
 - `migrate` refuses to run, dry-run included, when an issue number or wiki page
   it needs already holds content it did not create. Existing issues outside the
   exported ticket numbers only cause a preflight warning.
+- The same applies to a milestone that has the title of a Trac milestone and that
+  the run would change. One that already matches Trac is used as it is. The
+  milestones a migration created are recorded in `data/trac-milestones.json`;
+  without that file, a rerun treats them as existing content.
 
 ## Source and transport
 

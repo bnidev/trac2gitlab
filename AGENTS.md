@@ -14,8 +14,8 @@ instructions live here and in `skills/`.
 3. **Projects are local.** Everything under `projects/` (except `.gitkeep`) is
    gitignored. Never commit project data.
 4. **No destructive GitLab operations without explicit confirmation.**
-   Overwriting a non-empty repo, existing issues, or wiki pages requires a clear
-   user confirmation. Dry-run first.
+   Overwriting a non-empty repo, existing issues, milestones, or wiki pages
+   requires a clear user confirmation. Dry-run first.
 5. **Historical metadata is mandatory.** Preserve Trac issue/comment
    timestamps, close dates where supported, and historical authors through
    `mappings/users.yaml` + the `patch` step. Never fall back to the migration

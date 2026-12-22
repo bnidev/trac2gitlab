@@ -24,8 +24,8 @@ Read-only readiness check. Writes `reports/preflight.md` with
 `STATUS: READY | READY WITH WARNINGS | NOT READY | BLOCKED`.
 
 Checks Trac XML-RPC, GitLab project/role, historical-timestamp capability,
-target issue count, content in the target that would be overwritten, an
-incomplete export, unresolved identities, and mapped GitLab usernames that do
+target issue count, content in the target that would be overwritten (issues,
+milestones, wiki pages), an incomplete export, unresolved identities, and mapped GitLab usernames that do
 not exist. Preflight names every username GitLab does not know, as a warning; if
 the lookup itself fails, it says so instead. Exits non-zero on `BLOCKED` or
 `NOT READY`.
