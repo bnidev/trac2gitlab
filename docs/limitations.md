@@ -170,6 +170,11 @@ show up before the import, and one that a new mapping resolves is gone.
   becomes `<br>`. Exports of older versions left such rows as Trac markup, and
   split code with `||` in a cell into two cells. Run the export again, then the
   import.
+- As in Trac, `!||` in a table row is text and does not end the cell. The same is
+  true for `||` in a link such as `[wiki:Start a||b]`. Code with `\|` in a cell
+  becomes a `<code>` element, because GitLab's Markdown cannot show it in a table
+  otherwise. Exports of older versions split such cells, or lost a part of the
+  table. Run the export again, then the import.
 - Other macros with arguments, such as `[[TitleIndex(Parent/)]]`, are kept as
   they are. A macro without them, such as `[[TitleIndex]]`, becomes a page link.
   Trac's built-in macros of that kind get a warning; one from a plugin cannot be

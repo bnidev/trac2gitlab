@@ -61,6 +61,9 @@ func ConvertTracToMarkdown(input string) (string, []string) {
 	// URLs and other link targets are not formatted.
 	input = keepLinkTargets(input, &code)
 
+	// Bars in a link label or after a ! part no table cells.
+	input = keepRowBars(input, &code)
+
 	input = convertHeadings(input, warn)
 
 	// Font styles
@@ -122,7 +125,7 @@ func ConvertTracToMarkdown(input string) (string, []string) {
 
 	// Tables: ||cell||cell|| (after inline conversions so cells are markdown).
 	// Inline code comes back inside the cells: a || in it does not part them.
-	input = convertTables(input, func(cell string) string { return code.restoreFrom(cell, blocks) })
+	input = convertTables(input, func(cell string) string { return code.cellText(cell, blocks) })
 
 	return code.restoreFrom(input, 0), warnings
 }
@@ -462,7 +465,8 @@ type tableCell struct {
 // convertTables rewrites runs of ||...|| rows as GitHub-flavoured tables. GitLab
 // takes a table right after a quote or list item for a part of its text, and text
 // right after a table for a row, so blank lines part them. Lines inside a fenced
-// code block are left untouched. restore puts the inline code back into a cell.
+// code block are left untouched. restore puts the inline code back into a cell and
+// escapes its bars.
 func convertTables(input string, restore func(string) string) string {
 	lines := strings.Split(input, "\n")
 	var out []string
@@ -534,7 +538,7 @@ func renderTable(rows []string, restore func(string) string) []string {
 			if c < len(cells) {
 				text, header = cells[c].text, cells[c].header
 			}
-			text = strings.ReplaceAll(restore(text), "|", `\|`)
+			text = restore(text)
 			if header && ri > 0 {
 				text = "**" + text + "**"
 			}
