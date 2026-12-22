@@ -243,9 +243,18 @@ function stepVisual(st, s, c = app) {
 }
 
 // The step a project stopped at: the first one not done. Home and Open both use it.
+// A warning the user moved past, by running a later step, does not hold it back,
+// and an unfinished Execute never goes back to Dry-run.
 function currentStep(c = app) {
   const st = stepState(c);
-  const i = STEPS.findIndex(s => stepVisual(st, s, c).state !== "done");
+  const ran = Object.keys(c.status?.Phases || {}).length > 0 || ["dry-run", "execute"].includes(c.job?.kind);
+  const accepted = {identities: (ran || c.preflight?.exists) && !c.users?.newAuthors, preflight: ran};
+  const executing = !!st.executeProblem || (c.job?.kind === "execute" && c.job.status === "running");
+  const i = STEPS.findIndex(s => {
+    if (s.id === "dryrun" && executing) return false;
+    const {state} = stepVisual(st, s, c);
+    return state !== "done" && !(state === "warn" && accepted[s.id]);
+  });
   const step = i < 0 ? STEPS.length - 1 : i;
   return {step, kind: i < 0 ? "ok" : stepVisual(st, STEPS[step], c).state};
 }
