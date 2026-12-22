@@ -173,14 +173,24 @@ func (r *Refs) RewriteTickets(text string) string {
 	}))
 }
 
+// TicketSuffix matches the query or anchor after a ticket number, such as
+// #comment:2 or ?replyto=1, without the punctuation of the sentence around it.
+const TicketSuffix = `[#?]\pL(?:[\pL\pN_:/?&=%+.#@-]*[\pL\pN_/=])?`
+
 var (
-	// Link targets, URLs and macros the export kept are never rewritten.
-	ticketSkipRe    = regexp.MustCompile(`(?i)\]\([^)\n]*\)|https?://[^\s<>"]+|\[\[[^\]\n]*\]\]`)
-	ticketBracketRe = regexp.MustCompile(`(?i)\[(?:comment:(\d+):)?ticket:#?(\d+)(?:[ \t]+([^\]\n]+))?\]`)
+	// Link targets, URLs, macros the export kept and escaped tickets are never
+	// rewritten.
+	ticketSkipRe = regexp.MustCompile(`(?i)\]\([^)\n]*\)|https?://[^\s<>"]+|\[\[[^\]\n]*\]\]|!(?:comment:\w+:)?ticket:#?\d+(?:` + TicketSuffix + `)?`)
+	// A Markdown link. Its label cannot hold another link.
+	ticketLabelRe = regexp.MustCompile(`\[([^\[\]\n]+)(\]\([^)\n]*\))`)
+	// The second form, [#1#comment:2 label], is what older versions made of the
+	// first one.
+	ticketBracketRe = regexp.MustCompile(`(?i)\[(?:(?:comment:(\d+):)?ticket:#?(\d+)([#?][^\s\[\]]*)?|#(\d+)([#?]\pL[^\s\[\]]*))(?:[ \t]+([^\]\n]+))?\]`)
 	// The last group is text that makes it another kind of reference, such as
 	// ticket:3:file.png, ticket:1-3 or ticket:1,2.
-	ticketPlainRe    = regexp.MustCompile(`(?i)(\A|[^\w:/!])(?:comment:(\d+):)?ticket:#?(\d+)(\w|:\S|[-,]\d)?`)
-	ticketRawRe      = regexp.MustCompile(`(\A|[^A-Za-z0-9_/&#])#(\d+)\b`)
+	ticketPlainRe    = regexp.MustCompile(`(?i)(\A|[^\w:/!])(?:comment:(\d+):)?ticket:#?(\d+)(?:(` + TicketSuffix + `)|(\w|:\S|[-,]\d))?`)
+	ticketRawRe      = regexp.MustCompile(`(\A|[^A-Za-z0-9_/&#])#(\d+)(?:(` + TicketSuffix + `)|\b)`)
+	commentSuffixRe  = regexp.MustCompile(`(?i)^#comment:(\d+)$`)
 	ticketKeptRe     = regexp.MustCompile("\x00T(\\d+)\x00")
 	changesetBracket = regexp.MustCompile(`(?i)\[changeset:([0-9a-f]{6,40})(?:[ \t]+([^\]\n]+))?\]`)
 	changesetRe      = regexp.MustCompile(`(?i)\bchangeset:([0-9a-f]{6,40})\b`)
@@ -204,10 +214,12 @@ var (
 	wikiQuotedRe = regexp.MustCompile(`(?i)\[wiki:("[^"\n]+"|'[^'\n]+')(?:\s+([^\]]+))?\]|\bwiki:("[^"\n]+"|'[^'\n]+')`)
 )
 
-// rewriteTickets rewrites ticket:N as #N and comment:N:ticket:M as a link to
-// the issue. The note itself is not known here: descriptions are imported
-// before any comment. Tickets without a mapping stay as text. links allows
-// Markdown links; without it only references that become #N are rewritten.
+// rewriteTickets rewrites ticket:N as #N, and comment:M:ticket:N and
+// ticket:N#comment:M as a link to the issue. The note itself is not known here:
+// descriptions are imported before any comment. Any other suffix, such as
+// ticket:N#anchor, also gives a link to the issue and shows in its text.
+// Tickets without a mapping stay as text. links allows Markdown links; without
+// it only references that become #N are rewritten.
 func (r *Refs) rewriteTickets(text string, links bool) string {
 	// Finished text is kept aside, so no later pattern can change it again.
 	var kept []string
@@ -215,13 +227,16 @@ func (r *Refs) rewriteTickets(text string, links bool) string {
 		kept = append(kept, s)
 		return fmt.Sprintf("\x00T%d\x00", len(kept)-1)
 	}
-	rewrite := func(m, comment, ticket, label string) string {
+	rewrite := func(m, comment, ticket, suffix, label string) string {
+		if sub := commentSuffixRe.FindStringSubmatch(suffix); sub != nil && comment == "" {
+			comment, suffix = sub[1], ""
+		}
 		iid, ok := r.ticketIID(ticket)
-		if !ok || (!links && (comment != "" || label != "")) {
+		if !ok || (!links && (comment != "" || suffix != "" || label != "")) {
 			return keep(m)
 		}
-		ref := fmt.Sprintf("#%d", iid)
-		if comment == "" && label == "" {
+		ref := fmt.Sprintf("#%d%s", iid, suffix)
+		if comment == "" && suffix == "" && label == "" {
 			return keep(ref)
 		}
 		if comment != "" {
@@ -239,24 +254,27 @@ func (r *Refs) rewriteTickets(text string, links bool) string {
 		return keep(fmt.Sprintf("[%s](%s/%s/-/issues/%d)", ref, r.baseURL, r.projectPath, iid))
 	}
 
+	text = ticketLabelRe.ReplaceAllStringFunc(text, func(m string) string {
+		sub := ticketLabelRe.FindStringSubmatch(m)
+		plain := *r
+		plain.baseURL = "" // no links
+		return keep("[" + plain.rewriteTickets(sub[1], links) + sub[2])
+	})
 	text = ticketSkipRe.ReplaceAllStringFunc(text, keep)
 	text = ticketBracketRe.ReplaceAllStringFunc(text, func(m string) string {
 		sub := ticketBracketRe.FindStringSubmatch(m)
-		return rewrite(m, sub[1], sub[2], strings.TrimSpace(sub[3]))
+		return rewrite(m, sub[1], sub[2]+sub[4], sub[3]+sub[5], strings.TrimSpace(sub[6]))
 	})
 	text = ticketPlainRe.ReplaceAllStringFunc(text, func(m string) string {
 		sub := ticketPlainRe.FindStringSubmatch(m)
-		if sub[4] != "" {
+		if sub[5] != "" {
 			return m
 		}
-		return sub[1] + rewrite(strings.TrimPrefix(m, sub[1]), sub[2], sub[3], "")
+		return sub[1] + rewrite(strings.TrimPrefix(m, sub[1]), sub[2], sub[3], sub[4], "")
 	})
 	text = ticketRawRe.ReplaceAllStringFunc(text, func(m string) string {
 		sub := ticketRawRe.FindStringSubmatch(m)
-		if iid, ok := r.ticketIID(sub[2]); ok {
-			return sub[1] + keep(fmt.Sprintf("#%d", iid))
-		}
-		return m
+		return sub[1] + rewrite(strings.TrimPrefix(m, sub[1]), "", sub[2], sub[3], "")
 	})
 
 	// Kept text can hold other kept text, such as a reference inside a macro.
