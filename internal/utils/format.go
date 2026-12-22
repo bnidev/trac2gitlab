@@ -109,8 +109,13 @@ func ConvertTracToMarkdown(input string) (string, []string) {
 	// Lists: * item, - item, 1. item, a. item, i. item, nested by indentation.
 	input = convertLists(input, code.keep)
 
-	// Blockquotes: > or indented
-	input = regexp.MustCompile(`(?m)^ {2,}(.+)$`).ReplaceAllString(input, "> $1")
+	// Blockquotes: > or indented. An indented table row is left for the table rule.
+	input = reIndented.ReplaceAllStringFunc(input, func(line string) string {
+		if reTableRow.MatchString(line) {
+			return line
+		}
+		return reIndented.ReplaceAllString(line, "> $1")
+	})
 
 	// Inline code comes back before tables, which escape | inside cells.
 	input = code.restoreFrom(input, blocks)
@@ -130,6 +135,7 @@ var (
 	reBlockBefore  = regexp.MustCompile("([^\\s])[ \t]*(\x01\\d+\x01)")
 	reBlockAfter   = regexp.MustCompile("(\x01\\d+\x01)[ \t]*([^\\s])")
 	reTracLink     = regexp.MustCompile(`\[\[([^\]()|]+)(?:\|([^\]]+))?\]\]`)
+	reIndented     = regexp.MustCompile(`(?m)^ {2,}(.+)$`)
 	reTableRow     = regexp.MustCompile(`^\s*\|\|.*\|\|\s*$`)
 	reTracEscape   = regexp.MustCompile(`(^|\s)!(\w[\w-]*:?)`)
 	reListItem     = regexp.MustCompile(`^( *)([*-]|\d+\.|[a-zA-Z]\.|[ivxIVX]{1,5}\.)[ \t]+(.*)$`)
@@ -439,8 +445,10 @@ type tableCell struct {
 	header bool
 }
 
-// convertTables rewrites runs of ||...|| rows as GitHub-flavoured tables. Lines
-// inside a fenced code block are left untouched.
+// convertTables rewrites runs of ||...|| rows as GitHub-flavoured tables. GitLab
+// takes a table right after a quote or list item for a part of its text, and text
+// right after a table for a row, so blank lines part them. Lines inside a fenced
+// code block are left untouched.
 func convertTables(input string) string {
 	lines := strings.Split(input, "\n")
 	var out []string
@@ -461,7 +469,13 @@ func convertTables(input string) string {
 		for j < len(lines) && reTableRow.MatchString(lines[j]) {
 			j++
 		}
+		if len(out) > 0 && !isBlank(out[len(out)-1]) {
+			out = append(out, "")
+		}
 		out = append(out, renderTable(lines[i:j])...)
+		if j < len(lines) && !isBlank(lines[j]) {
+			out = append(out, "")
+		}
 		i = j
 	}
 	return strings.Join(out, "\n")
