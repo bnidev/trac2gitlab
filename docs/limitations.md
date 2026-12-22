@@ -110,6 +110,11 @@ show up before the import, and one that a new mapping resolves is gone.
 - A rerun adds missing attachment links to comments that an older version
   imported. GitLab then marks these comments as edited. A comment that somebody
   changed in GitLab stays as it is.
+- A link or macro that is escaped with `!` in Trac, such as `![[Page]]` or
+  `![wiki:Page label]`, stays text. The `!` stays too. Where GitLab would make a
+  link on its own, the text gets a backslash that GitLab does not show, for
+  example `!\#1`. An export made by an older version holds broken images
+  instead: run the export again, then the import.
 - `[[http://example.org|label]]` and `[[mailto:a@b.c|label]]` keep their target.
   Links to other Trac objects, such as `[[source:trunk/x|label]]`,
   `[[milestone:1.0]]`, `[[report:1]]` or `[[query:status=new]]`, become text with
@@ -137,6 +142,22 @@ show up before the import, and one that a new mapping resolves is gone.
   the run would change. One that already matches Trac is used as it is. The
   milestones a migration created are recorded in `data/trac-milestones.json`;
   without that file, a rerun treats them as existing content.
+- GitLab turns spaces in a wiki page name into dashes and ignores upper and lower
+  case. So Trac pages such as `My Page` and `My-Page`, or `Start` and `start`,
+  cannot both exist there. Preflight, and `migrate` with or without `--execute`,
+  name these pages and stop before anything is written. Either rename one of them
+  in Trac, delete `data/wiki` and export again, or leave one out with
+  [`wiki_exclude`](configuration.md#skipping-wiki-pages). If the names differ only
+  in case, links to the page you leave out open the other one.
+- `migrate` does not overwrite a wiki page that it imported from another Trac page,
+  for example after you change `wiki_exclude`. Rename or delete that page in
+  GitLab, then run again. `data/trac-wiki-pages.json` records which Trac page each
+  GitLab page comes from. Versions that did not write this file could replace one
+  of two such pages with the other. For their pages, the upper and lower case of
+  the GitLab page name and the footer with the author, date and version decide. If
+  these fit no page or more than one, `migrate` stops and names the page. If you
+  deleted the other page's export, and both pages have the same author, date and
+  version, this cannot be detected.
 - The wizard refuses Execute while another of its projects is executing into the
   same GitLab project. GitLab is asked which project it is, so another spelling
   of the URL, or the ID instead of the path, makes no difference. Afterwards the
@@ -162,6 +183,15 @@ show up before the import, and one that a new mapping resolves is gone.
   in another way, for example with 403 or 500, that issue is recorded as a
   failure with the cause, in a dry-run too. The issues phase then neither creates
   nor changes it, and the next run tries again.
+- The same applies when the lookup of a mapped user fails. Every issue and
+  comment that needs this user is recorded as a failure and is not written, so
+  it does not get a wrong `Originally by ...` footer. GitLab is asked once per
+  phase, and the next run tries again.
+- If the author of an imported comment is mapped later, a rerun removes the
+  `Originally by ...` footer from the comment, as it does in issue descriptions.
+  It also removes footers that an older version added after a failed lookup.
+  GitLab then marks these comments as edited. A comment that somebody changed in
+  GitLab stays as it is. Run `patch` again afterwards to set the author.
 - A ticket, attachment, milestone, or wiki page that cannot be exported does not
   stop the export, but the command fails, names it, and records the export as
   incomplete in `state/export.yaml`. Preflight warns and `validate`

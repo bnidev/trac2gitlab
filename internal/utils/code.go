@@ -38,10 +38,16 @@ func (c *codeStore) restoreFrom(text string, first int) string {
 // OutsideCode applies fn to Markdown text and leaves fenced blocks and inline
 // code exactly as they are. An unclosed fence reaches to the end of the text.
 func OutsideCode(text string, fn func(string) string) string {
-	if !strings.Contains(text, "`") {
-		return fn(text)
-	}
+	text, code := hideCode(text)
+	return code.restore(fn(text))
+}
+
+// hideCode swaps the code in Markdown text for markers.
+func hideCode(text string) (string, codeStore) {
 	var code codeStore
+	if !strings.Contains(text, "`") {
+		return text, code
+	}
 	var out []string
 	lines := strings.Split(text, "\n")
 	for i := 0; i < len(lines); i++ {
@@ -59,7 +65,7 @@ func OutsideCode(text string, fn func(string) string) string {
 		i = end
 	}
 	text = reInlineSpan.ReplaceAllStringFunc(strings.Join(out, "\n"), code.keep)
-	return code.restore(fn(text))
+	return text, code
 }
 
 func closesFence(line string, length int) bool {

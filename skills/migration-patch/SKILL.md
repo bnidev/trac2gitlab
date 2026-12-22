@@ -77,6 +77,10 @@ cannot set an author, so this is a one-time server-side step using
 
 - Container name wrong or `gitlab-rails` missing: fix `--container`/`--omnibus`
   and rerun. Nothing was changed.
+- `look up GitLab user ...`: GitLab did not answer the lookup, so no script was
+  printed. The mapping is unverified, not wrong. Fix the access and rerun.
+- An author mapped only after the import: rerun `migrate --execute` first, which
+  removes the footers of their issues and comments, then regenerate the patch.
 - Partial apply: rerun the `--apply` block; already-correct rows are skipped.
 - Author still wrong after apply: check `mappings/users.yaml`, rerun
   `users validate --check-gitlab`, then regenerate the patch.

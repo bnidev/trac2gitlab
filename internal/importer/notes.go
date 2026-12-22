@@ -4,6 +4,7 @@ import (
 	"crypto/sha256"
 	"encoding/hex"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"log/slog"
 	"os"
@@ -82,9 +83,9 @@ func ImportNotes(client *gitlab.Client, cfg *config.Config) (Result, error) {
 	}
 	target := TargetKey(project)
 	noteMap.forTarget(target)
-	existing := make(map[string]int64, len(noteMap.Notes)) // note ID by key
-	for _, record := range noteMap.Notes {
-		existing[record.Key] = record.NoteID
+	existing := make(map[string]int, len(noteMap.Notes)) // index in noteMap.Notes by key
+	for i, record := range noteMap.Notes {
+		existing[record.Key] = i
 	}
 
 	uploads, err := loadTicketUploads(client, cfg, project.ID, target)
@@ -143,6 +144,25 @@ func ImportNotes(client *gitlab.Client, cfg *config.Config) (Result, error) {
 			cfg.ReportProgress(done, result.Total)
 			done++
 
+			key := noteKey(ticket.ID, comment.Time, comment.Author, body)
+			index, imported := existing[key]
+			// An imported comment needs its author only when it has a footer that
+			// may be wrong: the author is mapped now, or the lookup failed before.
+			authorID := int64(0)
+			if !imported || noteMap.Notes[index].AuthorID == 0 && isMapped(users, comment.Author) {
+				if authorID, err = ResolveAuthor(users, resolver, comment.Author); err != nil {
+					err = fmt.Errorf("comment %d of ticket %d: %w", i+1, ticket.ID, err)
+					result.fail(err)
+					slog.Error("Skipping note", "ticket", ticket.ID, "index", i, "errorMsg", err)
+					continue
+				}
+			}
+			footer := fmt.Sprintf(noteFooterMark+"%s at %s_", comment.Author, comment.Time.Format(time.RFC3339))
+			wrongFooter := "" // what a note of this comment must not have
+			if authorID != 0 {
+				wrongFooter = footer
+			}
+
 			if cfg.ImportOptions.ImportAttachments && !cfg.DryRun {
 				if err := uploads.uploadReferenced(ticket.ID, ticket.Attachments, body); err != nil {
 					result.fail(err)
@@ -150,12 +170,19 @@ func ImportNotes(client *gitlab.Client, cfg *config.Config) (Result, error) {
 				}
 			}
 
-			key := noteKey(ticket.ID, comment.Time, comment.Author, body)
-			if noteID, ok := existing[key]; ok {
-				if err := stored.rewriteRefs(refs, noteID, body, cfg.DryRun); err != nil {
+			if imported {
+				removed, err := stored.refresh(refs, noteMap.Notes[index].NoteID, body, wrongFooter, cfg.DryRun)
+				if err != nil {
 					result.fail(err)
 					slog.Error("Failed to update note", "ticket", ticket.ID, "index", i, "errorMsg", err)
 					continue
+				}
+				if removed {
+					noteMap.Notes[index].AuthorID = authorID
+					if err := saveNoteMapping(notesPath, noteMap); err != nil {
+						result.fail(err)
+						return result, err
+					}
 				}
 				result.Completed++
 				continue
@@ -168,23 +195,22 @@ func ImportNotes(client *gitlab.Client, cfg *config.Config) (Result, error) {
 
 			exported := body
 			body, _ = ticketText(refs, body, attachmentURL)
-			authorID := ResolveAuthor(users, resolver, comment.Author)
 			plain := body
-			footer := fmt.Sprintf(noteFooterMark+"%s at %s_", comment.Author, comment.Time.Format(time.RFC3339))
 			if authorID == 0 {
 				body += footer
 			}
 
 			// Imported before with other text, for example converted by an older
 			// version: change that note instead of adding a second one.
-			if record := noteMap.sameComment(ticket.ID, comment.Time, comment.Author); record != nil {
+			if index := noteMap.sameComment(ticket.ID, comment.Time, comment.Author); index >= 0 {
+				record := &noteMap.Notes[index]
 				if err := client.UpdateIssueNote(project.ID, ticket.ID, record.NoteID, body); err != nil {
 					result.fail(err)
 					slog.Error("Failed to update note", "ticket", ticket.ID, "index", i, "errorMsg", err)
 					continue
 				}
 				record.Key, record.AuthorID = key, authorID
-				existing[key] = record.NoteID
+				existing[key] = index
 				if err := saveNoteMapping(notesPath, noteMap); err != nil {
 					result.fail(err)
 					return result, err
@@ -215,7 +241,7 @@ func ImportNotes(client *gitlab.Client, cfg *config.Config) (Result, error) {
 					continue
 				}
 				noteID = note.ID
-			} else if err := stored.rewriteRefs(refs, noteID, exported, false); err != nil {
+			} else if _, err := stored.refresh(refs, noteID, exported, wrongFooter, false); err != nil {
 				result.fail(err)
 				slog.Error("Failed to update note", "ticket", ticket.ID, "index", i, "errorMsg", err)
 				continue
@@ -230,7 +256,7 @@ func ImportNotes(client *gitlab.Client, cfg *config.Config) (Result, error) {
 				CreatedAt: comment.Time,
 				Target:    target,
 			})
-			existing[key] = noteID
+			existing[key] = len(noteMap.Notes) - 1
 			if err := saveNoteMapping(notesPath, noteMap); err != nil {
 				result.fail(err)
 				return result, err
@@ -243,16 +269,13 @@ func ImportNotes(client *gitlab.Client, cfg *config.Config) (Result, error) {
 	return result, nil
 }
 
-// sameComment returns the record of a comment whose text has changed since it
-// was imported. Ticket, time and author identify a comment in Trac.
-func (m *noteMapping) sameComment(ticketID int64, at time.Time, author string) *noteRecord {
-	for i := range m.Notes {
-		r := &m.Notes[i]
-		if r.TicketID == ticketID && r.CreatedAt.Equal(at) && r.Author == author {
-			return r
-		}
-	}
-	return nil
+// sameComment returns the index of the record of a comment whose text has
+// changed since it was imported, or -1. Ticket, time and author identify a
+// comment in Trac.
+func (m *noteMapping) sameComment(ticketID int64, at time.Time, author string) int {
+	return slices.IndexFunc(m.Notes, func(r noteRecord) bool {
+		return r.TicketID == ticketID && r.CreatedAt.Equal(at) && r.Author == author
+	})
 }
 
 // storedNotes reads an issue's notes from GitLab once, when first needed.
@@ -278,17 +301,20 @@ func (s *storedNotes) load() error {
 	return nil
 }
 
-// rewriteRefs rewrites the ticket and attachment references of an imported
-// comment that are still text in GitLab: an older version left them, or the
-// attachment was not uploaded. body is the comment as exported. A note whose
-// text is not the imported one was edited in GitLab and stays as it is.
-func (s *storedNotes) rewriteRefs(refs *references.Refs, noteID int64, body string, dryRun bool) error {
+// refresh rewrites the ticket and attachment references of an imported comment
+// that are still text in GitLab: an older version left them, or the attachment
+// was not uploaded. It also removes wrongFooter, if set: the author footer of a
+// comment whose author has a GitLab user. footerGone reports that the note is
+// the imported one and does not have that footer (any more). body is the comment
+// as exported. A note whose text is not the imported one was edited in GitLab
+// and stays as it is.
+func (s *storedNotes) refresh(refs *references.Refs, noteID int64, body, wrongFooter string, dryRun bool) (footerGone bool, err error) {
 	want, _ := ticketText(refs, body, s.attachmentURL)
-	if want == escapeQuickActions(refs.Rewrite(body)) && refs.RewriteTickets(body) == body {
-		return nil
+	if wrongFooter == "" && want == escapeQuickActions(refs.Rewrite(body)) && refs.RewriteTickets(body) == body {
+		return false, nil
 	}
 	if err := s.load(); err != nil {
-		return err
+		return false, err
 	}
 	for _, note := range s.notes {
 		if note.ID != noteID {
@@ -299,16 +325,23 @@ func (s *storedNotes) rewriteRefs(refs *references.Refs, noteID int64, body stri
 			footer = noteFooterMark + footer
 		}
 		updated, _ := resolveAttachmentRefs(refs.RewriteTickets(text), s.attachmentURL)
-		if updated == text || !sameNoteText(updated, want) {
-			return nil
+		if !sameNoteText(updated, want) {
+			return false, nil
+		}
+		if wrongFooter != "" && footer == wrongFooter {
+			footer = ""
+		}
+		footerGone = wrongFooter != "" && footer == ""
+		if updated+footer == note.Body {
+			return footerGone && !dryRun, nil
 		}
 		if dryRun {
-			slog.Info("dry-run: would update references in note", "ticket", s.issueIID, "note", noteID)
-			return nil
+			slog.Info("dry-run: would update the references or author footer of a note", "ticket", s.issueIID, "note", noteID)
+			return false, nil
 		}
-		return s.client.UpdateIssueNote(s.projectID, s.issueIID, noteID, updated+footer)
+		return footerGone, s.client.UpdateIssueNote(s.projectID, s.issueIID, noteID, updated+footer)
 	}
-	return nil
+	return false, nil
 }
 
 // find returns the ID of a note with that time and one of the texts, or 0. Its
@@ -342,22 +375,35 @@ func sameNoteText(a, b string) bool {
 	return clean(a) == clean(b)
 }
 
-func ResolveAuthor(users *identity.Mapping, resolver *identity.Resolver, author string) int64 {
+// isMapped reports whether the author has a GitLab username in the mapping.
+func isMapped(users *identity.Mapping, author string) bool {
+	user, ok := users.Resolve(author)
+	return ok && user.Resolved()
+}
+
+// ResolveAuthor returns the GitLab user ID of a Trac author, or 0 when the
+// author has none: not mapped, marked unresolved, or mapped to a name GitLab
+// does not know. An error means that GitLab did not answer, so it is unknown
+// whether there is a user; never treat that as an author without one.
+func ResolveAuthor(users *identity.Mapping, resolver *identity.Resolver, author string) (int64, error) {
 	user, ok := users.Resolve(author)
 	if !ok {
 		slog.Warn("Unmapped note author", "author", author)
-		return 0
+		return 0, nil
 	}
 	if !user.Resolved() {
 		slog.Warn("Unresolved note author", "author", author, "key", user.Key)
-		return 0
+		return 0, nil
 	}
 	id, err := resolver.Resolve(user.GitLab)
-	if err != nil {
+	if errors.Is(err, gitlab.ErrUserNotFound) {
 		slog.Warn("Failed to resolve GitLab user", "author", author, "gitlab", user.GitLab, "error", err)
-		return 0
+		return 0, nil
 	}
-	return id
+	if err != nil {
+		return 0, fmt.Errorf("look up GitLab user %q of the Trac author %q: %w", user.GitLab, author, err)
+	}
+	return id, nil
 }
 
 func IsChangesetComment(body string) bool {

@@ -25,7 +25,8 @@ Read-only readiness check. Writes `reports/preflight.md` with
 
 Checks Trac XML-RPC, GitLab project/role, historical-timestamp capability,
 target issue count, content in the target that would be overwritten (issues,
-milestones, wiki pages), an incomplete export, unresolved identities, and mapped GitLab usernames that do
+milestones, wiki pages), Trac wiki pages that would become the same GitLab page,
+an incomplete export, unresolved identities, and mapped GitLab usernames that do
 not exist. Preflight names every username GitLab does not know, as a warning; if
 the lookup itself fails, it says so instead. Exits non-zero on `BLOCKED` or
 `NOT READY`.
@@ -115,7 +116,9 @@ emits the applying version.
 Authors without a GitLab user are skipped. `patch` lists them as a warning on
 stderr and still exits 0, because it only prints the script and you run it on
 the GitLab host. Those items keep their "Originally by ..." footer. It exits
-non-zero only on a real failure, such as an unreachable GitLab.
+non-zero only on a real failure, such as an unreachable GitLab. If GitLab does
+not answer the lookup of a mapped user, `patch` prints no script, because it
+would lack that author.
 
 | Flag | Meaning |
 |---|---|

@@ -22,7 +22,8 @@ projects/<name>/
 │   ├── trac-milestones.json
 │   ├── trac-notes.json
 │   ├── trac-attachments.json
-│   └── trac-wiki-attachments.json
+│   ├── trac-wiki-attachments.json
+│   └── trac-wiki-pages.json
 ├── state/migration.yaml
 ├── state/export.yaml        # whether the last export was complete
 ├── state/validation.yaml    # which GitLab project the last validation checked
@@ -84,6 +85,8 @@ Per-object mappings (`data/trac-notes.json`, `data/trac-attachments.json`,
 `data/trac-wiki-attachments.json`) let reruns skip completed objects. Rerun the
 same command to retry failed work. `data/trac-milestones.json` records which
 milestones the migration created, so a rerun can tell them from yours.
+`data/trac-wiki-pages.json` records which Trac page each GitLab wiki page comes
+from, so a rerun never replaces it with another one.
 
 `trac2gitlab status --project-dir projects/<name>` prints the current state;
 add `--json` for agents/UI.
@@ -121,7 +124,8 @@ trac2gitlab validate --project-dir projects/my-project
 ```
 
 The report covers issues, notes, attachments, wiki, labels, timestamps,
-authors, and owners. Missing objects are errors; author/timestamp drift and a
+authors, and owners. Missing objects are errors, and so is a wiki page whose place
+in GitLab is taken by another Trac page; author/timestamp drift and a
 lost owner are warnings, and so is a mapped owner who is not the assignee when
 `assign_owners` is on. It
 also lists the conversion warnings and the references kept as Trac text, grouped

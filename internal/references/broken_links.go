@@ -38,7 +38,7 @@ func (r *Refs) KeptLinks(text string) []KeptLink {
 		return nil
 	}
 	var links []KeptLink
-	utils.OutsideCode(text, func(s string) string {
+	utils.OutsideEscapes(text, func(s string) string {
 		_, kept := r.repairLinks(s)
 		links = append(links, kept...)
 		return s

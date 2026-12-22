@@ -8,6 +8,7 @@ import (
 	"io/fs"
 	"os"
 	"path/filepath"
+	"slices"
 	"sort"
 	"strings"
 	"time"
@@ -63,6 +64,14 @@ func (r *Report) Verdict() string {
 func (r *Report) fail(format string, args ...any) {
 	msg := fmt.Sprintf(format, args...)
 	r.Errors = append(r.Errors, msg)
+}
+
+// unverified fails for a user lookup GitLab did not answer: once, not for every
+// issue of that person.
+func (r *Report) unverified(err error) {
+	if msg := fmt.Sprintf("%v; who their issues belong to was not checked", err); !slices.Contains(r.Errors, msg) {
+		r.Errors = append(r.Errors, msg)
+	}
 }
 
 func (r *Report) warn(format string, args ...any) {
@@ -221,7 +230,7 @@ func Run(client *gitlab.Client, cfg *config.Config) (*Report, error) {
 
 	checkNotes(report, client, cfg, project.ID, target, tickets)
 	checkAttachments(report, client, cfg, project.ID, target, tickets, issues)
-	checkWiki(report, client, cfg, project.ID)
+	checkWiki(report, client, cfg, project.ID, target)
 
 	return report, nil
 }
@@ -248,7 +257,11 @@ func checkIssueAuthor(report *Report, users *identity.Mapping, resolver *identit
 	if users == nil {
 		return
 	}
-	expected := importer.ResolveAuthor(users, resolver, ticket.Attributes.Reporter)
+	expected, err := importer.ResolveAuthor(users, resolver, ticket.Attributes.Reporter)
+	if err != nil {
+		report.unverified(err)
+		return
+	}
 	if expected == 0 {
 		return
 	}
@@ -266,7 +279,11 @@ func checkIssueOwner(report *Report, users *identity.Mapping, resolver *identity
 	}
 	expected := int64(0)
 	if users != nil {
-		expected = importer.ResolveAuthor(users, resolver, owner)
+		var err error
+		if expected, err = importer.ResolveAuthor(users, resolver, owner); err != nil {
+			report.unverified(err)
+			return
+		}
 	}
 	if expected != 0 && importer.IsAssigned(issue, expected) {
 		return
@@ -402,13 +419,18 @@ func checkAttachments(report *Report, client *gitlab.Client, cfg *config.Config,
 	}
 }
 
-func checkWiki(report *Report, client *gitlab.Client, cfg *config.Config, projectID any) {
+func checkWiki(report *Report, client *gitlab.Client, cfg *config.Config, projectID any, target string) {
 	pages, err := importer.CollectWikiPages(filepath.Join(cfg.ExportOptions.ExportDir, "wiki"))
 	if err != nil {
 		report.fail("scan wiki export: %v", err)
 		return
 	}
-	wikis, err := client.ListWikis(projectID, false)
+	owners, err := importer.LoadWikiOwners(cfg, target, pages)
+	if err != nil {
+		report.fail("%v", err)
+		return
+	}
+	wikis, err := client.ListWikis(projectID, true)
 	if err != nil {
 		report.fail("list wiki pages: %v", err)
 		return
@@ -416,21 +438,46 @@ func checkWiki(report *Report, client *gitlab.Client, cfg *config.Config, projec
 	report.Wiki.Found = len(wikis)
 	// Match by slug: GitLab humanizes the title but keeps the slug equal to the
 	// Trac page name.
-	bySlug := make(map[string]bool, len(wikis))
+	bySlug := make(map[string]*gitlab.Wiki, len(wikis))
 	for _, page := range wikis {
-		bySlug[strings.ToLower(page.Slug)] = true
+		bySlug[strings.ToLower(page.Slug)] = page
 	}
+	names := make([]string, 0, len(pages))
 	for name, page := range pages {
-		if cfg.ExportOptions.WikiExcluded(name, page.Meta.Author) {
-			continue
+		if !cfg.ExportOptions.WikiExcluded(name, page.Meta.Author) {
+			names = append(names, name)
 		}
-		report.Wiki.Expected++
-		if bySlug[importer.WikiSlugKey(name)] {
-			report.Wiki.Matched++
-		} else {
+	}
+	sort.Strings(names)
+	report.Wiki.Expected = len(names)
+	for _, name := range names {
+		if problem := wikiPageProblem(owners, bySlug[importer.WikiSlugKey(name)], name); problem != "" {
 			report.Wiki.Failed++
-			report.fail("wiki page %q not found", name)
+			report.fail("%s", problem)
+		} else {
+			report.Wiki.Matched++
 		}
+	}
+}
+
+// wikiPageProblem says why current, the GitLab page with the slug of the Trac
+// page name, is not that page, or "" when it is.
+func wikiPageProblem(owners *importer.WikiOwners, current *gitlab.Wiki, name string) string {
+	if current == nil {
+		return fmt.Sprintf("wiki page %q not found", name)
+	}
+	owner, sameSlug := owners.Owner(current)
+	switch {
+	case owner == name:
+		return ""
+	case owner != "":
+		return fmt.Sprintf("wiki page %q not found: the GitLab page %q was imported from the Trac page %q", name, current.Slug, owner)
+	case len(sameSlug) == 0:
+		return fmt.Sprintf("wiki page %q not found: the GitLab page %q comes from another Trac page", name, current.Slug)
+	case len(sameSlug) == 1 && sameSlug[0] == name:
+		return "" // only the footer differs, so it was edited in GitLab
+	default:
+		return fmt.Sprintf("wiki page %q may be missing: the GitLab page %q holds only one of the Trac pages %q", name, current.Slug, sameSlug)
 	}
 }
 

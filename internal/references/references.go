@@ -144,11 +144,11 @@ func (r *Refs) Rewrite(text string) string {
 	if r == nil || !r.enabled || text == "" {
 		return text
 	}
-	return utils.OutsideCode(text, func(s string) string {
+	return utils.EscapeLinks(utils.OutsideEscapes(text, func(s string) string {
 		return r.withoutBrokenLinks(s, func(s string) string {
 			return r.rewriteText(r.rewriteTickets(s, true))
 		})
-	})
+	}))
 }
 
 // RewriteTitle is Rewrite for an issue title, which cannot hold links: only
@@ -157,7 +157,7 @@ func (r *Refs) RewriteTitle(text string) string {
 	if r == nil || !r.enabled || text == "" {
 		return text
 	}
-	return utils.OutsideCode(text, func(s string) string {
+	return utils.OutsideEscapes(text, func(s string) string {
 		return r.rewriteTickets(s, false)
 	})
 }
@@ -168,9 +168,9 @@ func (r *Refs) RewriteTickets(text string) string {
 	if r == nil || !r.enabled || text == "" {
 		return text
 	}
-	return utils.OutsideCode(text, func(s string) string {
+	return utils.EscapeLinks(utils.OutsideEscapes(text, func(s string) string {
 		return r.withoutBrokenLinks(s, func(s string) string { return r.rewriteTickets(s, true) })
-	})
+	}))
 }
 
 var (
@@ -444,9 +444,14 @@ func normalizePage(page string) string {
 }
 
 // Slug is the slug GitLab gives a wiki page with this title: runs of spaces
-// become one dash, everything else stays, umlauts and upper case included.
+// become one dash, those around a slash go away, and everything else stays,
+// umlauts and upper case included.
 func Slug(name string) string {
-	return strings.Join(strings.Fields(name), "-")
+	parts := strings.Split(name, "/")
+	for i, part := range parts {
+		parts[i] = strings.Join(strings.Fields(part), "-")
+	}
+	return strings.Join(parts, "/")
 }
 
 // escapeSlug makes a slug safe inside a link, keeping the folder slashes.

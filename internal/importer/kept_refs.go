@@ -149,7 +149,7 @@ var reKeptRef = regexp.MustCompile(`\[\[[\w/+.-]+\??\(.*?\)\]\]|\]\([^)\n]*\)|ht
 	`|(!?\bwiki:[^\s\])|]+))`)
 
 // keptReferences returns a message for each ticket, changeset and wiki reference
-// still in the text the import writes. Code is left out. tracLinks is false when
+// still in the text the import writes. Code and escaped links are left out. tracLinks is false when
 // the project turned the reference rewrite off: they then stay on purpose.
 func keptReferences(text string, tracLinks bool) []string {
 	if !tracLinks {
@@ -161,7 +161,7 @@ func keptReferences(text string, tracLinks bool) []string {
 		"not in the ticket mapping",
 		noWikiPage,
 	}
-	utils.OutsideCode(text, func(text string) string {
+	utils.OutsideEscapes(text, func(text string) string {
 		for _, link := range references.WikiLinks(text) {
 			messages = append(messages, link+" kept: "+noWikiPage)
 		}

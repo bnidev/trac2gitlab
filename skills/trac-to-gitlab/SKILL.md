@@ -88,5 +88,8 @@ Do not start if preflight is `BLOCKED` or `NOT READY`.
 - Mapping-file write failures are fatal (they protect against duplicates).
 - Rerun the same command after fixing; completed notes/uploads/wiki pages are
   skipped via the exported object maps.
+- `look up GitLab user ...`: GitLab did not answer the lookup of a mapped author.
+  Their issues and comments were not written. Do not mark the author unresolved;
+  fix the access and rerun.
 - If issue creation fails with an IID mismatch, stop: the token lacks
   admin/Owner rights.

@@ -2,6 +2,7 @@ package importer
 
 import (
 	"encoding/json"
+	"errors"
 	"fmt"
 	"os"
 	"path/filepath"
@@ -47,7 +48,8 @@ func SplitByTarget[T any](records []T, target string, of func(T) string) (mine, 
 // this migration did not create it. The importer gives every issue its Trac
 // creation time and every wiki page a "Trac version" footer, so anything at the
 // same place without them belongs to someone else. Milestones carry no such mark,
-// so the ones this migration created are recorded in trac-milestones.json. It
+// so the ones this migration created are recorded in trac-milestones.json. It also
+// reports Trac wiki pages that would overwrite each other. It
 // returns how many exported tickets are already in the target. It only reads.
 func CheckTarget(client *gitlab.Client, cfg *config.Config, projectID any, issues []*gitlab.Issue) (int, error) {
 	var conflicts []string
@@ -89,17 +91,25 @@ func CheckTarget(client *gitlab.Client, cfg *config.Config, projectID any, issue
 		conflicts = append(conflicts, milestones...)
 	}
 
+	var problems []string
 	if cfg.ImportOptions.ImportWiki {
-		wiki, err := foreignWikiPages(client, cfg, projectID)
+		foreign, others, err := wikiConflicts(client, cfg, projectID)
 		if err != nil {
 			return 0, err
 		}
-		conflicts = append(conflicts, wiki...)
+		conflicts = append(conflicts, foreign...)
+		problems = others
 	}
+	if len(conflicts) > 0 {
+		problems = append(problems, foreignContent(conflicts))
+	}
+	if len(problems) > 0 {
+		return present, errors.New(strings.Join(problems, "; "))
+	}
+	return present, nil
+}
 
-	if len(conflicts) == 0 {
-		return present, nil
-	}
+func foreignContent(conflicts []string) string {
 	sort.Strings(conflicts)
 	shown := conflicts
 	if len(shown) > 5 {
@@ -109,29 +119,62 @@ func CheckTarget(client *gitlab.Client, cfg *config.Config, projectID any, issue
 	if n := len(conflicts) - len(shown); n > 0 {
 		more = fmt.Sprintf(" and %d more", n)
 	}
-	return present, fmt.Errorf("the target project has content this migration did not create and would overwrite: %s%s; use an empty project", strings.Join(shown, ", "), more)
+	return fmt.Sprintf("the target project has content this migration did not create and would overwrite: %s%s; use an empty project", strings.Join(shown, ", "), more)
 }
 
-func foreignWikiPages(client *gitlab.Client, cfg *config.Config, projectID any) ([]string, error) {
-	pages, err := CollectWikiPages(filepath.Join(cfg.ExportOptions.ExportDir, "wiki"))
-	if err != nil || len(pages) == 0 {
-		return nil, err
+// wikiConflicts lists the wiki pages this migration did not create and, as whole
+// messages, the Trac pages that would overwrite each other's GitLab page.
+func wikiConflicts(client *gitlab.Client, cfg *config.Config, projectID any) (foreign, problems []string, err error) {
+	exported, err := CollectWikiPages(filepath.Join(cfg.ExportOptions.ExportDir, "wiki"))
+	if err != nil || len(exported) == 0 {
+		return nil, nil, err
+	}
+	pages := importedWikiPages(cfg, exported)
+	byKey := wikiPagesByKey(pages)
+	if err := wikiCollisions(byKey); err != nil {
+		problems = append(problems, err.Error())
 	}
 	existing, err := client.ListWikis(projectID, true)
 	if err != nil {
-		return nil, fmt.Errorf("list existing wiki pages: %w", err)
+		return nil, nil, fmt.Errorf("list existing wiki pages: %w", err)
+	}
+	if len(existing) == 0 {
+		return nil, problems, nil
+	}
+	project, err := client.GetProject(projectID)
+	if err != nil {
+		return nil, nil, err
+	}
+	owners, err := LoadWikiOwners(cfg, TargetKey(project), exported)
+	if err != nil {
+		return nil, nil, err
 	}
 	bySlug := wikiBySlug(existing)
-	var foreign []string
-	for name, page := range pages {
-		if cfg.ExportOptions.WikiExcluded(name, page.Meta.Author) {
+	var taken []string
+	for name := range pages {
+		key := WikiSlugKey(name)
+		current, ok := bySlug[key]
+		if !ok {
 			continue
 		}
-		if current, ok := bySlug[WikiSlugKey(name)]; ok && !strings.Contains(current.Content, wikiFooterMark) {
+		if !strings.Contains(current.Content, wikiFooterMark) {
 			foreign = append(foreign, fmt.Sprintf("wiki page %q", name))
+		} else if owner, _ := owners.Owner(current); owner != name && len(byKey[key]) == 1 { // more than one is reported above
+			taken = append(taken, takenWikiPage(name, current, owner))
 		}
 	}
-	return foreign, nil
+	sort.Strings(taken)
+	return foreign, append(problems, taken...), nil
+}
+
+// takenWikiPage says why the Trac page name must not overwrite current. owner is
+// the Trac page it was imported from, "" when that is not certain.
+func takenWikiPage(name string, current *gitlab.Wiki, owner string) string {
+	from := "may come from another Trac page"
+	if owner != "" {
+		from = fmt.Sprintf("was imported from the Trac page %q", owner)
+	}
+	return fmt.Sprintf("the Trac wiki page %q would overwrite the GitLab wiki page %q, which %s; rename or delete that page in GitLab and run again", name, current.Slug, from)
 }
 
 // RetireUntaggedRecords marks records from older versions as belonging to
