@@ -30,8 +30,11 @@ an incomplete export, unresolved identities, mapped GitLab usernames that do
 not exist, and mapped Git commits that the imported text links to but the project
 does not have. It looks up at most 500 commits and says so when there are more.
 Preflight names every username GitLab does not know, as a warning; if the lookup
-itself fails, it says so instead. Exits non-zero on `BLOCKED` or
-`NOT READY`.
+itself fails, it says so instead.
+
+Exits non-zero on `BLOCKED` or `NOT READY`. Each error starts with the name of
+the check it fails, and the wizard shows it in the row of that check. A missing
+`mappings/users.yaml`, or one that cannot be used, fails the `Identities` check.
 
 ## `export`
 

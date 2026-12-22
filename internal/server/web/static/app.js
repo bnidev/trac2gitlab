@@ -608,7 +608,7 @@ function renderPreflight() {
       ok: "You can continue to the dry-run.",
       warn: "You can continue to the dry-run. Review the warnings first; they will not block execution.",
       fail: "Execute stays locked. Fix " + ((pre.checks || []).filter(c => c.state === "fail").map(c => c.name).join(", ") || "the failing checks") +
-        " using the result in each row (usually the Connect settings or the token's role), then run preflight again.",
+        " using the result in each row, then run preflight again.",
     }[kind] || "";
     setBanner($("verdict"), kind, pre.verdict || "UNKNOWN VERDICT", detail);
   }

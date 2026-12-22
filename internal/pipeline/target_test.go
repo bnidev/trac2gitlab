@@ -67,7 +67,7 @@ func TestPreflightAndExecuteUseTheSameProject(t *testing.T) {
 				if err == nil || !strings.Contains(err.Error(), tc.wantErr) {
 					t.Errorf("execute: %v, want %q", err, tc.wantErr)
 				}
-				if failed := strings.Join(report.Errors, "\n"); report.GitLabOK || !strings.Contains(failed, tc.wantErr) {
+				if failed := strings.Join(report.Errors(), "\n"); report.GitLabOK || !strings.Contains(failed, tc.wantErr) {
 					t.Errorf("preflight errors %q, want %q", failed, tc.wantErr)
 				}
 				return

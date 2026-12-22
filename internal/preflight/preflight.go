@@ -2,7 +2,10 @@
 package preflight
 
 import (
+	"errors"
 	"fmt"
+	"os"
+	"path/filepath"
 	"strings"
 	"time"
 
@@ -15,6 +18,15 @@ import (
 	"github.com/bnidev/trac2gitlab/pkg/trac"
 )
 
+// The checks every report has. An error names one of them, see fail.
+const (
+	CheckTrac       = "Trac XML-RPC"
+	CheckGitLab     = "GitLab project"
+	CheckTimestamps = "Historical timestamps"
+	CheckTarget     = "Target state"
+	CheckIdentities = "Identities"
+)
+
 type Report struct {
 	Verdict     string
 	TracOK      bool
@@ -25,21 +37,36 @@ type Report struct {
 	// Target is the importer.TargetKey of the GitLab project, "" when not reached.
 	Target       string
 	TargetIssues int
-	// TargetConflict says what in the target a run would overwrite.
-	TargetConflict string
-	Unresolved     int
+	Unresolved   int
+	// UsersMissing is the path of the identity mapping when there is no such file.
+	UsersMissing string
 	// GitLabUsers says whether the mapped usernames were found in GitLab.
 	GitLabUsers string
-	Errors      []string
-	Warnings    []string
+	// Failures are the errors: any of them makes the verdict NOT READY or
+	// BLOCKED. Each one names the check it fails, which is its row in the wizard.
+	Failures []Notice
+	Warnings []string
 	// Notices are the warnings about the export, also shown as rows in the wizard.
 	Notices []Notice
 }
 
-type Notice struct{ Name, Detail string }
+type Notice struct {
+	Name   string `json:"name"`
+	Detail string `json:"detail"`
+}
 
-func (r *Report) fail(format string, args ...any) {
-	r.Errors = append(r.Errors, fmt.Sprintf(format, args...))
+// fail records an error of the named check.
+func (r *Report) fail(name, format string, args ...any) {
+	r.Failures = append(r.Failures, Notice{name, fmt.Sprintf(format, args...)})
+}
+
+// Errors returns the failures as text, each with the name of its check.
+func (r *Report) Errors() []string {
+	var errs []string
+	for _, f := range r.Failures {
+		errs = append(errs, f.Name+": "+f.Detail)
+	}
+	return errs
 }
 
 func (r *Report) warn(format string, args ...any) {
@@ -55,7 +82,7 @@ func (r *Report) evaluate() {
 	switch {
 	case r.Blocked:
 		r.Verdict = "BLOCKED"
-	case len(r.Errors) > 0:
+	case len(r.Failures) > 0:
 		r.Verdict = "NOT READY"
 	case len(r.Warnings) > 0:
 		r.Verdict = "READY WITH WARNINGS"
@@ -69,10 +96,10 @@ func Run(cfg *config.Config) *Report {
 
 	tracClient, err := trac.NewTracClient(cfg)
 	if err != nil {
-		report.fail("create Trac client: %v", err)
+		report.fail(CheckTrac, "create client: %v", err)
 	} else {
 		if err := tracClient.ValidateExpectedMethods(); err != nil {
-			report.fail("Trac XML-RPC: %v", err)
+			report.fail(CheckTrac, "%v", err)
 		} else {
 			report.TracOK = true
 			// Only with a working endpoint: otherwise it repeats the failure above.
@@ -87,11 +114,11 @@ func Run(cfg *config.Config) *Report {
 	emailsEnabled := false
 	client, err := gitlab.NewGitLabClient(cfg)
 	if err != nil {
-		report.fail("create GitLab client: %v", err)
+		report.fail(CheckGitLab, "create client: %v", err)
 	} else {
 		project, err := client.GetTargetProject(cfg.GitLab)
 		if err != nil {
-			report.fail("GitLab project: %v", err)
+			report.fail(CheckGitLab, "%v", err)
 		} else {
 			report.GitLabOK = true
 			report.Target = importer.TargetKey(project)
@@ -101,23 +128,25 @@ func Run(cfg *config.Config) *Report {
 			checkCommits(report, client, project.ID, cfg)
 			issues, err := client.ListProjectIssues(project.ID)
 			if err != nil {
-				report.fail("list target issues: %v", err)
+				report.fail(CheckTarget, "list issues: %v", err)
 			} else {
 				report.TargetIssues = len(issues)
 				if report.TargetIssues > 0 {
 					report.warn("target project already has issues; exact Trac-to-GitLab IID parity requires a fresh empty project")
 				}
 				if _, err := importer.CheckTarget(client, cfg, project.ID, issues); err != nil {
-					report.TargetConflict = err.Error()
-					report.fail("%v", err)
+					report.fail(CheckTarget, "%v", err)
 				}
 			}
 		}
 	}
 
 	users, err := identity.LoadFile(cfg.ImportOptions.UsersFile)
-	if err != nil {
-		report.fail("identity mapping: %v", err)
+	if errors.Is(err, os.ErrNotExist) {
+		report.UsersMissing = UsersFile(cfg)
+		report.fail(CheckIdentities, "%s is missing; run: trac2gitlab discover --project-dir %s --write-users %s", report.UsersMissing, cfg.ProjectDir, report.UsersMissing)
+	} else if err != nil {
+		report.fail(CheckIdentities, "%s", UsersProblem(cfg, err.Error()))
 	} else {
 		report.Unresolved = len(users.Unresolved())
 		if report.Unresolved > 0 {
@@ -158,6 +187,22 @@ func Run(cfg *config.Config) *Report {
 
 	report.evaluate()
 	return report
+}
+
+// UsersFile is the path of the identity mapping, relative to the project
+// directory when it is inside.
+func UsersFile(cfg *config.Config) string {
+	if rel, err := filepath.Rel(cfg.ProjectDir, cfg.ImportOptions.UsersFile); err == nil && filepath.IsLocal(rel) {
+		return rel
+	}
+	return cfg.ImportOptions.UsersFile
+}
+
+// UsersProblem says that the identity mapping cannot be used and why, with
+// paths in the project directory shortened.
+func UsersProblem(cfg *config.Config, reason string) string {
+	file := UsersFile(cfg)
+	return "cannot use " + file + ": " + strings.ReplaceAll(reason, cfg.ImportOptions.UsersFile, file)
 }
 
 // checkGitLabUsers warns about every mapped username GitLab does not know.
@@ -237,7 +282,7 @@ func firstTen(names []string) string {
 func checkGitLabRole(report *Report, client *gitlab.Client, projectID any) {
 	current, err := client.GetCurrentUser()
 	if err != nil {
-		report.fail("get current GitLab user: %v", err)
+		report.fail(CheckTimestamps, "%v", err)
 		return
 	}
 	if current.IsAdmin {
@@ -248,7 +293,7 @@ func checkGitLabRole(report *Report, client *gitlab.Client, projectID any) {
 
 	members, err := client.GetProjectMembers(projectID)
 	if err != nil {
-		report.fail("list project members: %v", err)
+		report.fail(CheckTimestamps, "%v", err)
 		return
 	}
 	report.Role = "None"
@@ -262,7 +307,7 @@ func checkGitLabRole(report *Report, client *gitlab.Client, projectID any) {
 	}
 	if !report.TimestampOK {
 		report.Blocked = true
-		report.fail("current role %s cannot set historical timestamps; Owner or Administrator is required", report.Role)
+		report.fail(CheckTimestamps, "current role %s cannot set historical timestamps; Owner or Administrator is required", report.Role)
 	}
 }
 
@@ -302,9 +347,9 @@ func (r *Report) Markdown(project string) string {
 	}
 	b.WriteString("| Author patch | manual (`trac2gitlab patch`) |\n\n")
 
-	if len(r.Errors) > 0 {
+	if len(r.Failures) > 0 {
 		b.WriteString("## Errors\n\n")
-		for _, msg := range r.Errors {
+		for _, msg := range r.Errors() {
 			fmt.Fprintf(&b, "- ✗ %s\n", msg)
 		}
 		b.WriteString("\n")
