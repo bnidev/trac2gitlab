@@ -109,8 +109,13 @@ func ConvertTracToMarkdown(input string) (string, []string) {
 	// Lists: * item, - item, 1. item, a. item, i. item, nested by indentation.
 	input = convertLists(input, code.keep)
 
-	// Blockquotes: > or indented
-	input = regexp.MustCompile(`(?m)^ {2,}(.+)$`).ReplaceAllString(input, "> $1")
+	// Blockquotes: > or indented. An indented table row is left for the table rule.
+	input = reIndented.ReplaceAllStringFunc(input, func(line string) string {
+		if reTableRow.MatchString(line) {
+			return line
+		}
+		return reIndented.ReplaceAllString(line, "> $1")
+	})
 
 	// Inline code comes back before tables, which escape | inside cells.
 	input = code.restoreFrom(input, blocks)
@@ -130,6 +135,7 @@ var (
 	reBlockBefore  = regexp.MustCompile("([^\\s])[ \t]*(\x01\\d+\x01)")
 	reBlockAfter   = regexp.MustCompile("(\x01\\d+\x01)[ \t]*([^\\s])")
 	reTracLink     = regexp.MustCompile(`\[\[([^\]()|]+)(?:\|([^\]]+))?\]\]`)
+	reIndented     = regexp.MustCompile(`(?m)^ {2,}(.+)$`)
 	reTableRow     = regexp.MustCompile(`^\s*\|\|.*\|\|\s*$`)
 	reTracEscape   = regexp.MustCompile(`(^|\s)!(\w[\w-]*:?)`)
 	reListItem     = regexp.MustCompile(`^( *)([*-]|\d+\.|[a-zA-Z]\.|[ivxIVX]{1,5}\.)[ \t]+(.*)$`)
@@ -142,24 +148,32 @@ var (
 	// = Heading =, with optional closing equals signs and an explicit anchor.
 	reHeading       = regexp.MustCompile(`(?m)^(={1,6})[ \t]*(.+?)[ \t]*(\r?)$`)
 	reHeadingAnchor = regexp.MustCompile(`[ \t]+(#\S+)$`)
+	// The same with indentation. As in Trac, it needs a space after the equals
+	// signs, and an anchor does not start with a digit: that is a ticket.
+	reIndentedHeading       = regexp.MustCompile(`(?m)^[ \t]+(={1,6})[ \t]+(\S.*?)[ \t]*(\r?)$`)
+	reIndentedHeadingAnchor = regexp.MustCompile(`[ \t]+(#[\pL_:][\pL\pN_:.-]*)$`)
 )
 
 // convertHeadings rewrites = Heading = as # Heading. The closing equals signs
 // are optional in Trac. GitLab makes its own anchors, so an explicit Trac anchor
 // (== Heading == #anchor) is dropped with a warning.
 func convertHeadings(input string, warn func(string, ...any)) string {
-	return reHeading.ReplaceAllStringFunc(input, func(m string) string {
-		parts := reHeading.FindStringSubmatch(m)
-		text := parts[2]
-		if anchor := reHeadingAnchor.FindStringSubmatch(text); anchor != nil {
-			warn("heading anchor %q dropped: GitLab makes its own anchors", anchor[1])
-			text = strings.TrimSuffix(text, anchor[0])
-		}
-		if title := strings.TrimSpace(strings.TrimRight(text, "= \t")); title != "" {
-			text = title
-		}
-		return strings.Repeat("#", len(parts[1])) + " " + text + parts[3]
-	})
+	convert := func(input string, heading, anchor *regexp.Regexp) string {
+		return heading.ReplaceAllStringFunc(input, func(m string) string {
+			parts := heading.FindStringSubmatch(m)
+			text := parts[2]
+			if a := anchor.FindStringSubmatch(text); a != nil {
+				warn("heading anchor %q dropped: GitLab makes its own anchors", a[1])
+				text = strings.TrimSuffix(text, a[0])
+			}
+			if title := strings.TrimSpace(strings.TrimRight(text, "= \t")); title != "" {
+				text = title
+			}
+			return strings.Repeat("#", len(parts[1])) + " " + text + parts[3]
+		})
+	}
+	input = convert(input, reHeading, reHeadingAnchor)
+	return convert(input, reIndentedHeading, reIndentedHeadingAnchor)
 }
 
 // convertLists rewrites Trac list items as Markdown ones. Trac nests items by
@@ -439,8 +453,10 @@ type tableCell struct {
 	header bool
 }
 
-// convertTables rewrites runs of ||...|| rows as GitHub-flavoured tables. Lines
-// inside a fenced code block are left untouched.
+// convertTables rewrites runs of ||...|| rows as GitHub-flavoured tables. GitLab
+// takes a table right after a quote or list item for a part of its text, and text
+// right after a table for a row, so blank lines part them. Lines inside a fenced
+// code block are left untouched.
 func convertTables(input string) string {
 	lines := strings.Split(input, "\n")
 	var out []string
@@ -461,7 +477,13 @@ func convertTables(input string) string {
 		for j < len(lines) && reTableRow.MatchString(lines[j]) {
 			j++
 		}
+		if len(out) > 0 && !isBlank(out[len(out)-1]) {
+			out = append(out, "")
+		}
 		out = append(out, renderTable(lines[i:j])...)
+		if j < len(lines) && !isBlank(lines[j]) {
+			out = append(out, "")
+		}
 		i = j
 	}
 	return strings.Join(out, "\n")

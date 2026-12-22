@@ -70,7 +70,7 @@ func TestEscapedLinksStayText(t *testing.T) {
 		if again, _ := resolveAttachmentRefs(refs.RewriteTickets(ticket), upload); again != ticket {
 			t.Errorf("%q: a rerun changes %q to %q", in, ticket, again)
 		}
-		if reported := append(append(append(warnings, kept...), wikiKept...), keptReferences(ticket, true)...); len(reported) != 0 {
+		if reported := append(append(append(warnings, kept...), wikiKept...), keptReferences(ticket, true, refs.ListChanged)...); len(reported) != 0 {
 			t.Errorf("%q: reported: %s", in, strings.Join(reported, ", "))
 		}
 	}

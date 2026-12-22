@@ -92,6 +92,7 @@ func TestKeptReferencesInText(t *testing.T) {
 		noTicket = " kept: not in the ticket mapping"
 		noPage   = " kept: no imported wiki page with that name"
 		several  = " kept: it names several tickets, and only single tickets become links"
+		changed  = " kept: it names several tickets, and the ticket mapping changes the number of at least one"
 		notPlain = " kept: it is not a plain ticket number"
 		prefix   = " kept: it has a prefix, like a link to another Trac (InterTrac)"
 	)
@@ -134,6 +135,11 @@ func TestKeptReferencesInText(t *testing.T) {
 		"range then tickets":   {in: "ticket:5-7,ticket:5,ticket:9", want: []string{"ticket:5-7" + several, "ticket:9" + noTicket}},
 		"no range":             {in: "ticket:5, and ticket:5,ticket:5 ticket:5-based ticket:5 - 7 ticket:5: comment:1:ticket:5 #5-7 #5,6"},
 		"escaped range":        {in: "!ticket:5-7 ![ticket:5,6 a] `ticket:5-7`"},
+		"changed short range":  {in: "(#1-3), PR #1-2020 &#1-3", want: []string{"#1-2020" + changed, "#1-3" + changed}},
+		"changed short list":   {in: "#3,1. #1,#5", want: []string{"#3,1" + changed}},
+		"changed inside range": {in: "#5-7,0-2 ticket:#1-3", want: []string{"#5-7,0-2" + changed, "ticket:#1-3" + several}},
+		"unchanged short list": {in: "#5-7 #2,5 #2-9 #5#comment:1"},
+		"escaped short list":   {in: "!#1-3 `#1,3` [[M(#1-3)]] https://h/#1-3"},
 		"file after a ticket":  {in: "ticket:5:a.png, [ticket:5:b.png a] ticket:5b", want: []string{"ticket:5:a.png" + notPlain, "ticket:5:b.png" + notPlain, "ticket:5b" + notPlain}},
 		"escaped comment":      {in: "!ticket:9#comment:1 !#9#comment:1 ![ticket:9#comment:1 a] `ticket:9#comment:1`"},
 		"known changeset":      {in: "changeset:abcdef12"},
@@ -164,7 +170,7 @@ func TestKeptReferencesInText(t *testing.T) {
 	} {
 		t.Run(name, func(t *testing.T) {
 			cfg := keptFixture(t, tc.in, "", "")
-			writeFixture(t, cfg.References.TicketsFile, `{"tickets":{"5":5}}`)
+			writeFixture(t, cfg.References.TicketsFile, `{"tickets":{"1":9,"5":5}}`)
 			writeFixture(t, cfg.References.ChangesetsFile, `{"changesets":{"abcdef1234567890":"fedcba"}}`)
 			if got := keptMessages(t, cfg); !reflect.DeepEqual(got, tc.want) {
 				t.Errorf("got  %q\nwant %q", got, tc.want)

@@ -177,7 +177,7 @@ func (r *Refs) RewriteTickets(text string) string {
 // #comment:2 or ?replyto=1, without the punctuation of the sentence around it.
 const TicketSuffix = `[#?]\pL(?:[\pL\pN_:/?&=%+.#@-]*[\pL\pN_/=])?`
 
-// TicketList matches what makes ticket:1-3 or ticket:1,2 name several tickets.
+// TicketList matches what makes ticket:1-3, #1-3 or #1,2 name several tickets.
 // They stay as text: a range can be long, and tickets in it can be missing.
 const TicketList = `(?:[-,]\d+)+`
 
@@ -203,7 +203,7 @@ var (
 	// The last group is text that makes it another kind of reference, such as
 	// ticket:3:file.png, ticket:1-3 or ticket:1,2.
 	ticketPlainRe    = regexp.MustCompile(`(?i)(\A|[^\w:/!])(?:comment:(\d+):)?ticket:#?(\d+)(?:(` + TicketSuffix + `)|(` + TicketList + `|\w|:\S))?`)
-	ticketRawRe      = regexp.MustCompile(`(\A|[^A-Za-z0-9_/&#])#(\d+)(?:(` + TicketSuffix + `)|\b)`)
+	ticketRawRe      = regexp.MustCompile(`(\A|[^A-Za-z0-9_/&#])#(\d+)(?:(` + TicketSuffix + `)|(` + TicketList + `)|\b)`)
 	commentSuffixRe  = regexp.MustCompile(`(?i)^#comment:(\d+)$`)
 	ticketKeptRe     = regexp.MustCompile("\x00T(\\d+)\x00")
 	changesetBracket = regexp.MustCompile(`(?i)\[changeset:([0-9a-f]{6,40})(?:[ \t]+([^\]\n]+))?\]`)
@@ -292,6 +292,14 @@ func (r *Refs) rewriteTickets(text string, links bool) string {
 	})
 	text = ticketRawRe.ReplaceAllStringFunc(text, func(m string) string {
 		sub := ticketRawRe.FindStringSubmatch(m)
+		if sub[4] != "" {
+			// GitLab links the #1 of #1-3 to issue 1, which can be another
+			// ticket. A backslash prevents that, but would show in a title.
+			if iid, ok := r.ticketIID(sub[2]); links && ok && strconv.FormatInt(iid, 10) != sub[2] {
+				return strings.TrimSuffix(sub[1], `\`) + keep(`\#`+sub[2]+sub[4])
+			}
+			return m
+		}
 		return sub[1] + rewrite(strings.TrimPrefix(m, sub[1]), "", sub[2], sub[3], "")
 	})
 
@@ -523,6 +531,30 @@ func (r *Refs) ticketIID(id string) (int64, bool) {
 	}
 	iid, ok := r.tickets[tid]
 	return iid, ok
+}
+
+// ListChanged reports whether the mapping changes the number of a ticket that
+// list, such as #1-3 or #1,3, names. The list stays as it is in Trac.
+func (r *Refs) ListChanged(list string) bool {
+	for _, part := range strings.Split(strings.TrimPrefix(list, "#"), ",") {
+		ends := strings.Split(part, "-")
+		first, err := strconv.ParseInt(ends[0], 10, 64)
+		if err != nil {
+			continue
+		}
+		last := first
+		if len(ends) > 1 {
+			if last, err = strconv.ParseInt(ends[1], 10, 64); err != nil {
+				continue
+			}
+		}
+		for id, iid := range r.tickets {
+			if id != iid && first <= id && id <= last {
+				return true
+			}
+		}
+	}
+	return false
 }
 
 // changesetLink returns a link to the commit of a changeset. The label is the

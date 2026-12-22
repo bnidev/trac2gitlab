@@ -64,7 +64,7 @@ func KeptReferences(cfg *config.Config) ([]trac.ConversionWarning, error) {
 			messages = append(messages, link.Target+" kept: "+link.Reason)
 			text = strings.ReplaceAll(text, link.Start(), "") // reported once
 		}
-		messages = append(messages, keptReferences(text, cfg.References.Enabled)...)
+		messages = append(messages, keptReferences(text, cfg.References.Enabled, refs.ListChanged)...)
 		for _, ref := range attachments {
 			messages = append(messages, ref+" kept: "+noAttachment)
 		}
@@ -142,10 +142,11 @@ func KeptReferences(cfg *config.Config) ([]trac.ConversionWarning, error) {
 // those), attachment references (resolveAttachmentRefs reports those), link
 // targets and URLs match without a group, so nothing inside them is taken for a
 // reference. A leading ! escapes in Trac.
-var reKeptRef = regexp.MustCompile(`\[\[[\w/+.-]+\??\(.*?\)\]\]|\]\([^)\n]*\)|https?://\S+` +
+var reKeptRef = regexp.MustCompile(`\[\[[\w/+.-]+\??\(.*?\)\]\]|\]\([^)\n]*\)|https?://\S+|&#\d+` +
 	`|\b(?:raw-)?attachment:(?:"[^"\n]+"[^\s\])|]*|[^\s\])|"]+)` +
 	`|(?i:(!?\bchangeset:"?[0-9a-f]+[^\s\])|]*)` +
-	`|(!?\b(?:comment:\w+:)?ticket:#?\d+` + references.TicketList + `(?:` + references.TicketSuffix + `)?)` +
+	`|(!?\b(?:comment:\w+:)?ticket:\\?#?\d+` + references.TicketList + `(?:` + references.TicketSuffix + `)?)` +
+	`|\B(#\d+` + references.TicketList + `)` +
 	`|(!?\b(?:comment:\w+:)?ticket:#?\d+(?:\w|:\S)[^\s\])|]*)` +
 	`|(!?\b(?:comment:\w+:)?ticket:#?\d+(?:` + references.TicketSuffix + `)?|\B#\d+#comment:\d+)` +
 	`|(!?\bwiki:[^\s\])|]+)` +
@@ -155,14 +156,17 @@ var reKeptRef = regexp.MustCompile(`\[\[[\w/+.-]+\??\(.*?\)\]\]|\]\([^)\n]*\)|ht
 // keptReferences returns a message for each ticket, changeset and wiki reference
 // still in the text the import writes. Code and escaped links are left out. tracLinks is false when
 // the project turned the reference rewrite off: they then stay on purpose.
-func keptReferences(text string, tracLinks bool) []string {
+// #1-3 is only reported if listChanged: otherwise its numbers are still right.
+func keptReferences(text string, tracLinks bool, listChanged func(string) bool) []string {
 	if !tracLinks {
 		return nil
 	}
+	const listReason = "it names several tickets, and the ticket mapping changes the number of at least one"
 	var messages []string
 	reasons := []string{
 		"no commit for it in the changeset mapping",
 		"it names several tickets, and only single tickets become links",
+		listReason,
 		"it is not a plain ticket number",
 		"not in the ticket mapping",
 		noWikiPage,
@@ -176,9 +180,10 @@ func keptReferences(text string, tracLinks bool) []string {
 		for _, m := range reKeptRef.FindAllStringSubmatch(text, -1) {
 			for i, reason := range reasons {
 				ref := strings.TrimRight(m[i+1], ".,;:!?")
-				if ref == "" || ref[0] == '!' {
+				if ref == "" || ref[0] == '!' || reason == listReason && !listChanged(ref) {
 					continue
 				}
+				ref = strings.Replace(ref, `\#`, "#", 1) // added by the import
 				messages = append(messages, ref+" kept: "+reason)
 			}
 		}

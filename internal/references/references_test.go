@@ -151,6 +151,42 @@ func TestTicketSuffixes(t *testing.T) {
 	}
 }
 
+// Like ticket:1-3, #1-3 and #1,3 name several tickets. Ticket 1 is issue 9.
+func TestShortTicketLists(t *testing.T) {
+	r, err := Load(Options{Enabled: true, Tickets: []int64{2, 3}, BaseURL: "https://gl", ProjectPath: "g/p"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	r.tickets[1] = 9
+	for in, want := range map[string]string{
+		"#1-3":                     `\#1-3`,
+		"#1,3":                     `\#1,3`,
+		"#1-3,5":                   `\#1-3,5`,
+		"(#1-3) #1,3, #1-3.":       `(\#1-3) \#1,3, \#1-3.`,
+		"#1-3a":                    `\#1-3a`,
+		"PR #1-2020":               `PR \#1-2020`,
+		"ticket:#1-3":              `ticket:\#1-3`,
+		"[#1-3 x](https://h/)":     `[\#1-3 x](https://h/)`,
+		"!#1-3":                    `!\#1-3`,
+		"#2-3 #3,1":                "#2-3 #3,1", // GitLab links the right issue
+		"`#1-3` [[M(#1-3)]] &#1-3": "`#1-3` [[M(#1-3)]] &#1-3",
+		"#1,#3 #1, #3 #1, 3":       "#9,#3 #9, #3 #9, 3",
+		"#1-based #1 - 3 #1- #1–3": "#9-based #9 - 3 #9- #9–3",
+	} {
+		got := r.Rewrite(in)
+		if got != want {
+			t.Errorf("Rewrite(%q) = %q, want %q", in, got, want)
+		}
+		if again := r.RewriteTickets(got); again != got {
+			t.Errorf("RewriteTickets(%q) = %q, want it unchanged", got, again)
+		}
+	}
+	// A backslash would show in a title.
+	if got, want := r.RewriteTitle("#1-3 #1,3 ticket:#1-3 #1"), "#1-3 #1,3 ticket:#1-3 #9"; got != want {
+		t.Errorf("RewriteTitle = %q, want %q", got, want)
+	}
+}
+
 func TestRewriteTitle(t *testing.T) {
 	r := testRefs()
 	for in, want := range map[string]string{

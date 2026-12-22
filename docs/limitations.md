@@ -55,6 +55,12 @@
 - References to several tickets, such as `ticket:1-3` or `ticket:1,2`, stay as
   text and are listed with the conversion warnings. `ticket:1, ticket:2`
   becomes two links.
+- `#1-3` and `#1,3` stay as text too. They are only listed when
+  the ticket mapping gives one of these tickets another issue number.
+  Outside titles, a backslash (`\#1-3`) then keeps GitLab from linking `#1` to
+  the wrong issue. It does not show. In a title, GitLab can still link it.
+  Older versions changed the first number (`#9-3`). A rerun corrects that in
+  issue titles, descriptions and wiki pages, but not in imported comments.
 - References with a prefix, such as `trac:ticket:1` or `genshi:wiki:Page`, are
   links to another Trac (InterTrac). They stay as text and are listed with the
   conversion warnings. So is `see:ticket:1`, which Trac does not link either.
@@ -97,6 +103,10 @@ show up before the import, and one that a new mapping resolves is gone.
 
 - Explicit heading anchors (`== Install == #setup`) are dropped. GitLab makes
   its own anchors from the heading text, so links to the old anchor break.
+- As in Trac, a line that starts with spaces, one to six `=` and another space is
+  a heading. So an indented line such as `  = 5` becomes one too. To keep
+  such text, put it into a code block in Trac. Exports of older versions did not
+  convert indented headings. Run the export again, then the import.
 - Lettered and roman lists (`a.`, `i.`) become numbered lists. Markdown has no
   other kind. Nesting is kept.
 - `[[TOC]]` and `[[PageOutline]]` become GitLab's `[[_TOC_]]`, which takes no
@@ -146,6 +156,9 @@ show up before the import, and one that a new mapping resolves is gone.
   such as `std::vector`, stays as it is. Unlike in Trac, a term can contain `::`
   itself: ` Foo::bar:: text`. Exports of older versions split every line with
   `::`. Run the export again, then the import.
+- A table that is indented in Trac becomes a normal table. Trac shows it inside a
+  quote. Exports of older versions turned a table indented by two or more spaces
+  into a quote with the Trac markup in it. Run the export again, then the import.
 - Other macros with arguments, such as `[[TitleIndex(Parent/)]]`, are kept as
   they are. A macro without them, such as `[[TitleIndex]]`, becomes a page link.
   Trac's built-in macros of that kind get a warning; one from a plugin cannot be
