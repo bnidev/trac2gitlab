@@ -146,13 +146,17 @@ func TestLoadWarningsNamesMacroLinkOnce(t *testing.T) {
 	if _, err := export.Write(cfg.ExportOptions.ExportDir); err != nil {
 		t.Fatal(err)
 	}
-	got, _, err := LoadWarnings(cfg)
+	got, _, err := LoadWarnings(cfg) // the wizard and validate
 	want := []trac.ConversionWarning{
 		{Ticket: 1, Field: trac.FieldDescription, Message: messages[0]},
 		{Ticket: 1, Field: trac.FieldComment, Comment: "2", Message: "[TitleIndex](TitleIndex.md) kept: " + noWikiPage},
 	}
 	if err != nil || !reflect.DeepEqual(got, want) {
 		t.Errorf("%v\n got %+v\nwant %+v", err, got, want)
+	}
+	// The export log.
+	if got, err := KeptReferences(cfg); err != nil || !reflect.DeepEqual(got, want[1:]) {
+		t.Errorf("export log: %v\n got %+v\nwant %+v", err, got, want[1:])
 	}
 }
 

@@ -48,6 +48,8 @@
 - Code blocks, inline code and URLs are not rewritten.
 - `comment:2:ticket:3` links to the issue, not to the comment, because
   descriptions are imported before comments. In an issue title it stays as text.
+- Issue titles cannot hold links. Only `ticket:3` becomes `#3` there; wiki and
+  changeset references stay as text.
 - A rerun also rewrites the ticket references of comments that an older version
   imported as text, unless the comment was edited in GitLab.
 - Changeset references shorter than a full hash resolve to the first matching

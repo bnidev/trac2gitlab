@@ -149,14 +149,14 @@ func (r *Refs) Rewrite(text string) string {
 	})
 }
 
-// RewriteTitle is Rewrite for an issue title, which cannot hold links to a
-// ticket or comment: only ticket:N on its own becomes #N.
+// RewriteTitle is Rewrite for an issue title, which cannot hold links: only
+// ticket:N on its own becomes #N. Other references stay as Trac text.
 func (r *Refs) RewriteTitle(text string) string {
 	if r == nil || !r.enabled || text == "" {
 		return text
 	}
 	return utils.OutsideCode(text, func(s string) string {
-		return r.rewriteText(r.rewriteTickets(s, false))
+		return r.rewriteTickets(s, false)
 	})
 }
 
