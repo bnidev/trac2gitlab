@@ -20,6 +20,10 @@ from the process environment. Existing environment variables win over `.env`.
 | `TRAC_HTACCESS_USER` / `TRAC_HTACCESS_PASSWORD` | Optional htaccess gate in front of Trac; when set, this pair goes on the wire instead of `TRAC_USER`/`TRAC_PASSWORD` |
 | `GITLAB_HTACCESS_USER` / `GITLAB_HTACCESS_PASSWORD` | Optional htaccess gate in front of GitLab; composes with token auth |
 
+Name the GitLab project by path or by ID. If both are set, in `migration.yaml` or
+through these variables, they have to be the same project. Otherwise preflight
+fails, and so does every other command that needs the project.
+
 Never put tokens or passwords in `migration.yaml`.
 
 ## `migration.yaml`

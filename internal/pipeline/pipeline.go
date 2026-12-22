@@ -195,20 +195,13 @@ func ResolveProjectID(cfg *config.Config) error {
 // and path in cfg, and returns its importer.TargetKey. The key is the same
 // however the project is written: by ID or path, with any spelling of the URL.
 func ResolveTarget(cfg *config.Config) (string, error) {
-	if cfg.GitLab.Project == "" && cfg.GitLab.ProjectID <= 0 {
-		return "", fmt.Errorf("gitlab.project_id or gitlab.project is required")
-	}
 	client, err := gitlab.NewGitLabClient(cfg)
 	if err != nil {
 		return "", err
 	}
-	ref := any(cfg.GitLab.Project)
-	if cfg.GitLab.Project == "" {
-		ref = cfg.GitLab.ProjectID
-	}
-	project, err := client.GetProject(ref)
+	project, err := client.GetTargetProject(cfg.GitLab)
 	if err != nil {
-		return "", fmt.Errorf("resolve gitlab project %q: %w", cfg.GitLab.Project, err)
+		return "", err
 	}
 	cfg.GitLab.ProjectID = int(project.ID)
 	cfg.GitLab.ProjectPath = project.PathWithNamespace

@@ -88,11 +88,7 @@ func Run(cfg *config.Config) *Report {
 	if err != nil {
 		report.fail("create GitLab client: %v", err)
 	} else {
-		projectRef := any(cfg.GitLab.ProjectID)
-		if cfg.GitLab.ProjectID == 0 {
-			projectRef = cfg.GitLab.Project
-		}
-		project, err := client.GetProject(projectRef)
+		project, err := client.GetTargetProject(cfg.GitLab)
 		if err != nil {
 			report.fail("GitLab project: %v", err)
 		} else {

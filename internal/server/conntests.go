@@ -141,7 +141,7 @@ func overlayForm(r *http.Request, cfg *config.Config, kind string) (bool, error)
 	login(&cfg.GitLab.HtaccessUser, &cfg.GitLab.HtaccessPass, f.GitlabGateUser, f.GitlabGatePass)
 	if proj := strings.TrimSpace(f.GitLabProj); proj != "" {
 		if id, err := strconv.Atoi(proj); err == nil {
-			if id != cfg.GitLab.ProjectID {
+			if id != cfg.GitLab.ProjectID || cfg.GitLab.Project != "" {
 				cfg.GitLab.ProjectID, cfg.GitLab.Project, changed = id, "", true
 			}
 		} else if proj != cfg.GitLab.Project || cfg.GitLab.ProjectID != 0 {
