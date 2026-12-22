@@ -33,6 +33,12 @@ func preflightCmd(ctx *app.AppContext) *cobra.Command {
 			fmt.Printf("  Target issues:    %d\n", report.TargetIssues)
 			fmt.Printf("  Unresolved users: %d\n", report.Unresolved)
 			fmt.Printf("  report:           %s\n", path)
+			for _, e := range report.Errors {
+				fmt.Printf("  ✗ %s\n", e)
+			}
+			for _, w := range report.Warnings {
+				fmt.Printf("  ⚠ %s\n", w)
+			}
 
 			if report.Verdict == "BLOCKED" || report.Verdict == "NOT READY" {
 				return fmt.Errorf("preflight %s; see reports/preflight.md", report.Verdict)

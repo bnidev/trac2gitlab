@@ -75,9 +75,10 @@ func Run(cfg *config.Config) *Report {
 			report.fail("Trac XML-RPC: %v", err)
 		} else {
 			report.TracOK = true
-		}
-		if err := tracClient.ValidatePluginVersion(); err != nil {
-			report.warn("Trac XML-RPC plugin: %v", err)
+			// Only with a working endpoint: otherwise it repeats the failure above.
+			if err := tracClient.ValidatePluginVersion(); err != nil {
+				report.warn("Trac XML-RPC plugin: %v", err)
+			}
 		}
 	}
 
