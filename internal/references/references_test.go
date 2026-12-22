@@ -1,6 +1,7 @@
 package references
 
 import (
+	"os"
 	"path/filepath"
 	"strings"
 	"testing"
@@ -24,6 +25,60 @@ func TestTicketRewrite(t *testing.T) {
 	want := "#3 #5 #3 #5 ## 1 #99"
 	if got != want {
 		t.Fatalf("Rewrite = %q, want %q", got, want)
+	}
+}
+
+// The wizard writes no ticket mapping: exported tickets keep their number.
+func TestTicketReferences(t *testing.T) {
+	r, err := Load(Options{Enabled: true, Tickets: []int64{2, 3}, BaseURL: "https://gl", ProjectPath: "g/p"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	const issue2, issue3 = "https://gl/g/p/-/issues/2", "https://gl/g/p/-/issues/3"
+	for in, want := range map[string]string{
+		"see ticket:3, (ticket:2) and ticket:3.": "see #3, (#2) and #3.",
+		"ticket:2 ticket:3: #3":                  "#2 #3: #3",
+		"[ticket:3] [ticket:3 the bug]":          "#3 [the bug](" + issue3 + ")",
+		"comment:2:ticket:2":                     "[comment 2 of #2](" + issue2 + ")",
+		"[comment:2:ticket:2]":                   "[comment 2 of #2](" + issue2 + ")",
+		"[comment:2:ticket:2 his answer]":        "[his answer](" + issue2 + ")",
+		// [[ticket:3]], [[ticket:3|the bug]] and [[comment:1:ticket:3]] after the export.
+		"[ticket:3](ticket:3.md)":                     "#3",
+		"[the bug](ticket:3.md)":                      "[the bug](" + issue3 + ")",
+		"[comment:1:ticket:3](comment:1:ticket:3.md)": "[comment 1 of #3](" + issue3 + ")",
+		"[see ticket:3](https://trac/x)":              "[see #3](https://trac/x)",
+	} {
+		if got := r.Rewrite(in); got != want {
+			t.Errorf("Rewrite(%q) = %q, want %q", in, got, want)
+		}
+	}
+	for _, in := range []string{
+		"ticket:9", "[ticket:9 gone]", "comment:2:ticket:9", "[gone](ticket:9.md)", "comment:2",
+		"`ticket:3`", "```\nticket:3 comment:2:ticket:2\n```",
+		"https://trac/search?q=ticket:3", "[x](https://trac/ticket:3)", "<https://trac/a:ticket:3>",
+		"[[Image(ticket:3:shot.png)]]", "ticket:3:shot.png", "attachment:shot.png:ticket:3", `attachment:"a b.png:ticket:3"`,
+		"comment:description:ticket:3", "ticket:2-3", "ticket:2,3", "!ticket:3", "ticket:3a",
+	} {
+		if got := r.Rewrite(in); got != in {
+			t.Errorf("Rewrite(%q) = %q, want it unchanged", in, got)
+		}
+	}
+	if got, want := r.RewriteTitle("ticket:3 and comment:2:ticket:2"), "#3 and comment:2:ticket:2"; got != want {
+		t.Errorf("RewriteTitle = %q, want %q", got, want)
+	}
+}
+
+func TestTicketMappingFileWins(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "tickets.json")
+	if err := os.WriteFile(path, []byte(`{"tickets":{"1":3,"3":5}}`), 0644); err != nil {
+		t.Fatal(err)
+	}
+	r, err := Load(Options{Enabled: true, Tickets: []int64{1, 2, 3}, TicketsFile: path})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got, want := r.Rewrite("ticket:1 ticket:2 #3 comment:4:ticket:1 [ticket:3 x]"), "#3 #2 #5 comment 4 of #3 x (#5)"; got != want {
+		t.Errorf("Rewrite = %q, want %q", got, want)
 	}
 }
 

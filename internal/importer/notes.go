@@ -14,10 +14,14 @@ import (
 
 	"github.com/bnidev/trac2gitlab/internal/config"
 	"github.com/bnidev/trac2gitlab/internal/identity"
+	"github.com/bnidev/trac2gitlab/internal/references"
 	"github.com/bnidev/trac2gitlab/internal/utils"
 	"github.com/bnidev/trac2gitlab/pkg/gitlab"
 	"github.com/bnidev/trac2gitlab/pkg/trac"
 )
+
+// noteFooterMark starts the footer of a note whose author has no GitLab user.
+const noteFooterMark = "\n\n---\n_Originally by "
 
 type ticketWithComments struct {
 	ID       int64                 `json:"ID"`
@@ -77,9 +81,9 @@ func ImportNotes(client *gitlab.Client, cfg *config.Config) (Result, error) {
 	}
 	target := TargetKey(project)
 	noteMap.forTarget(target)
-	existing := make(map[string]bool, len(noteMap.Notes))
+	existing := make(map[string]int64, len(noteMap.Notes)) // note ID by key
 	for _, record := range noteMap.Notes {
-		existing[record.Key] = true
+		existing[record.Key] = record.NoteID
 	}
 
 	// Ask GitLab for notes only where an issue has some: on a first run none do.
@@ -133,7 +137,12 @@ func ImportNotes(client *gitlab.Client, cfg *config.Config) (Result, error) {
 			done++
 
 			key := noteKey(ticket.ID, comment.Time, comment.Author, body)
-			if existing[key] {
+			if noteID, ok := existing[key]; ok {
+				if err := stored.rewriteTickets(refs, noteID, body, cfg.DryRun); err != nil {
+					result.fail(err)
+					slog.Error("Failed to update note", "ticket", ticket.ID, "index", i, "errorMsg", err)
+					continue
+				}
 				result.Completed++
 				continue
 			}
@@ -146,7 +155,7 @@ func ImportNotes(client *gitlab.Client, cfg *config.Config) (Result, error) {
 			body = escapeQuickActions(refs.Rewrite(body))
 			authorID := ResolveAuthor(users, resolver, comment.Author)
 			plain := body
-			footer := fmt.Sprintf("\n\n---\n_Originally by %s at %s_", comment.Author, comment.Time.Format(time.RFC3339))
+			footer := fmt.Sprintf(noteFooterMark+"%s at %s_", comment.Author, comment.Time.Format(time.RFC3339))
 			if authorID == 0 {
 				body += footer
 			}
@@ -160,7 +169,7 @@ func ImportNotes(client *gitlab.Client, cfg *config.Config) (Result, error) {
 					continue
 				}
 				record.Key, record.AuthorID = key, authorID
-				existing[key] = true
+				existing[key] = record.NoteID
 				if err := saveNoteMapping(notesPath, noteMap); err != nil {
 					result.fail(err)
 					return result, err
@@ -202,7 +211,7 @@ func ImportNotes(client *gitlab.Client, cfg *config.Config) (Result, error) {
 				CreatedAt: comment.Time,
 				Target:    target,
 			})
-			existing[key] = true
+			existing[key] = noteID
 			if err := saveNoteMapping(notesPath, noteMap); err != nil {
 				result.fail(err)
 				return result, err
@@ -236,14 +245,54 @@ type storedNotes struct {
 	notes     []*gitlab.Note
 }
 
+func (s *storedNotes) load() error {
+	if s.loaded {
+		return nil
+	}
+	notes, err := s.client.ListIssueNotes(s.projectID, s.issueIID)
+	if err != nil {
+		return fmt.Errorf("list notes of issue %d: %w", s.issueIID, err)
+	}
+	s.notes, s.loaded = notes, true
+	return nil
+}
+
+// rewriteTickets rewrites the ticket references of an imported comment that an
+// older version left as text. body is the comment as exported. A note whose
+// text is not the imported one was edited in GitLab and stays as it is.
+func (s *storedNotes) rewriteTickets(refs *references.Refs, noteID int64, body string, dryRun bool) error {
+	if refs.RewriteTickets(body) == body {
+		return nil
+	}
+	if err := s.load(); err != nil {
+		return err
+	}
+	want := escapeQuickActions(refs.Rewrite(body))
+	for _, note := range s.notes {
+		if note.ID != noteID {
+			continue
+		}
+		text, footer, found := strings.Cut(note.Body, noteFooterMark)
+		if found {
+			footer = noteFooterMark + footer
+		}
+		updated := refs.RewriteTickets(text)
+		if updated == text || !sameNoteText(updated, want) {
+			return nil
+		}
+		if dryRun {
+			slog.Info("dry-run: would update ticket references in note", "ticket", s.issueIID, "note", noteID)
+			return nil
+		}
+		return s.client.UpdateIssueNote(s.projectID, s.issueIID, noteID, updated+footer)
+	}
+	return nil
+}
+
 // find returns the ID of a note with that time and one of the texts, or 0.
 func (s *storedNotes) find(at time.Time, bodies ...string) (int64, error) {
-	if !s.loaded {
-		notes, err := s.client.ListIssueNotes(s.projectID, s.issueIID)
-		if err != nil {
-			return 0, fmt.Errorf("list notes of issue %d: %w", s.issueIID, err)
-		}
-		s.notes, s.loaded = notes, true
+	if err := s.load(); err != nil {
+		return 0, err
 	}
 	for _, note := range s.notes {
 		if note.System || note.CreatedAt == nil || note.CreatedAt.Sub(at).Abs() >= time.Second {

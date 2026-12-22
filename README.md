@@ -138,8 +138,8 @@ Wiki links (`wiki:Page`, `[wiki:Page]`, `[wiki:"Page Name#section" Label]`,
 `[Label](Page.md)`) are rewritten using the exported page names plus optional
 overrides. Missing pages are left alone.
 
-Missing files are allowed: ticket references stay unchanged, and changeset
-references are left as-is. Fenced code blocks are not rewritten.
+Missing files are allowed: exported tickets keep their number, so `ticket:3`
+becomes `#3`, and changeset references are left as-is. Code is not rewritten.
 
 ## Labels
 

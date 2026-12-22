@@ -150,8 +150,9 @@ trac2gitlab users validate --project-dir projects/my-project --check-gitlab
 - `mappings/hg-changesets.json`: `{"changesets": {"<hg-node>": "<git-sha>"}}`
 - `mappings/wiki-pages.json`: `{"pages": {"Trac Page": "gitlab-slug"}}` (optional)
 
-Missing files are allowed. Ticket references then remain unchanged and
-changeset references are left as-is. `hg-changesets.json` is produced outside
+Missing files are allowed. Every exported ticket keeps its number in GitLab, so
+`trac-tickets.json` is only needed to point a ticket at another issue. Without
+`hg-changesets.json`, changeset references are left as-is. `hg-changesets.json` is produced outside
 trac2gitlab (from an hg→git conversion); the engine only consumes it, and
 changeset references inside notes cannot be corrected after the first import.
 

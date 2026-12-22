@@ -25,6 +25,7 @@ type fakeTarget struct {
 	milestoneState string
 	issue          map[string]any
 	uploads        int
+	notePuts       int
 	updates        int              // PUT requests for the issue
 	events         []map[string]any // closed and reopened in GitLab
 	users          map[string]int64 // GitLab usernames
@@ -147,6 +148,7 @@ func (f *fakeTarget) mux() *http.ServeMux {
 	})
 	mux.HandleFunc("PUT /api/v4/projects/1/issues/1/notes/1", func(w http.ResponseWriter, r *http.Request) {
 		_ = json.NewDecoder(r.Body).Decode(&f.notes[0])
+		f.notePuts++
 		reply(w, f.notes[0])
 	})
 	return mux
