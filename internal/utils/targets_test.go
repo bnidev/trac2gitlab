@@ -35,7 +35,7 @@ func TestLinkTargetsAreNotFormatted(t *testing.T) {
 		"heading":             {"== " + url + " ==", "## " + url},
 		"heading, equals":     {"= http://a.org/?q= =", "# http://a.org/?q="},
 		"list":                {" * " + url, "* " + url},
-		"definition":          {url + ":: text", url + "\n: text"},
+		"definition":          {" " + url + ":: text", url + "\n: text"},
 		"punctuation":         {"(" + url + "), " + url + ".", "(" + url + "), " + url + "."},
 		"line break":          {"http://a.org[[BR]]__b__", "http://a.org  \n<u>b</u>"},
 		"code after":          {url + " `a__b__`", url + " `a__b__`"},

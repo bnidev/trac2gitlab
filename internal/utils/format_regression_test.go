@@ -15,7 +15,7 @@ func TestTracToMarkdownRegression(t *testing.T) {
 		"flat list":         {"* one\n* two", "* one\n* two"},
 		"dash list":         {"- dash item", "* dash item"},
 		"ordered list":      {"1. first\n2. second", "1. first\n1. second"},
-		"definition":        {"term:: definition", "term\n: definition"},
+		"definition":        {" term:: definition", "term\n: definition"},
 		"quote":             {"  quoted text", "> quoted text"},
 		"heading no closer": {"== Sub", "## Sub"},
 		"inline code":       {"inline {{{code}}} and `tick`", "inline `code` and `tick`"},

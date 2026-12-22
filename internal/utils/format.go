@@ -73,6 +73,10 @@ func ConvertTracToMarkdown(input string) (string, []string) {
 	input = regexp.MustCompile(`\^([^^]+)\^`).ReplaceAllString(input, `<sup>$1</sup>`)
 	input = regexp.MustCompile(`,,([^,]+),,`).ReplaceAllString(input, `<sub>$1</sub>`)
 
+	// Definition lists: term:: definition. Before line breaks, which would part
+	// a line, and before lists, which can be part of a definition.
+	input = convertDefinitions(input, &code, blocks)
+
 	// Line breaks
 	input = strings.ReplaceAll(input, "[[BR]]", "  \n")
 	input = strings.ReplaceAll(input, "[[br]]", "  \n")
@@ -104,9 +108,6 @@ func ConvertTracToMarkdown(input string) (string, []string) {
 
 	// Lists: * item, - item, 1. item, a. item, i. item, nested by indentation.
 	input = convertLists(input, code.keep)
-
-	// Definition lists: term:: definition
-	input = regexp.MustCompile(`(?m)^(.+?)::\s*(.+)$`).ReplaceAllString(input, "$1\n: $2")
 
 	// Blockquotes: > or indented
 	input = regexp.MustCompile(`(?m)^ {2,}(.+)$`).ReplaceAllString(input, "> $1")
