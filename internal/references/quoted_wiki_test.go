@@ -35,7 +35,7 @@ func TestQuotedWikiLinks(t *testing.T) {
 		"missing bare":       {`wiki:"No Page"`, `wiki:"No Page"`},
 		"code":               {"`[wiki:\"Page Name\" x]`\n{{{\nwiki:\"Page Name\"\n}}}", "`[wiki:\"Page Name\" x]`\n```\nwiki:\"Page Name\"\n```"},
 		"unquoted":           {"[wiki:Plain x] wiki:Plain", "[x](" + base + "Plain) [Plain](" + base + "Plain)"},
-		"unquoted section":   {"[wiki:Plain#part x]", "[x](Plain#part.md)"},
+		"unquoted section":   {"[wiki:Plain#part x]", "[x](" + base + "Plain#part)"},
 	} {
 		t.Run(name, func(t *testing.T) {
 			if got := r.Rewrite(utils.TracToMarkdown(tc.in)); got != tc.want {

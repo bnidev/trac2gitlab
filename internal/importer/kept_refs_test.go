@@ -118,6 +118,13 @@ func TestKeptReferencesInText(t *testing.T) {
 		"unknown changeset":    {in: "In [changeset:123456789].", want: []string{"changeset:123456789" + noCommit}},
 		"known page":           {in: "wiki:Page [wiki:Page label]"},
 		"unknown page":         {in: "wiki:Gone", want: []string{"wiki:Gone" + noPage}},
+		"page sections":        {in: "wiki:Page#a [wiki:Page#a b] [[wiki:Page|c]] [[Page#a|d]]"},
+		"unknown page link":    {in: "[wiki:Gone a] [[Gone|a]]", want: []string{"[a](Gone.md)" + noPage}},
+		"unknown page section": {in: "[[wiki:Gone#a|b]]", want: []string{"[b](<Gone.md#a>)" + noPage}},
+		"unknown section text": {in: "wiki:Gone#a", want: []string{"wiki:Gone#a" + noPage}},
+		"unknown link in code": {in: "`[a](Gone.md)`"},
+		"external .md link":    {in: "[a](https://h/Gone.md) [https://h/Gone.md a] [a](<https://h/G.md#b>)"},
+		"links no wiki page":   {in: "[[#anchor|a]] [[source:trunk/x|a]]"},
 	} {
 		t.Run(name, func(t *testing.T) {
 			cfg := keptFixture(t, tc.in, "", "")
@@ -127,6 +134,29 @@ func TestKeptReferencesInText(t *testing.T) {
 				t.Errorf("got  %q\nwant %q", got, tc.want)
 			}
 		})
+	}
+}
+
+// The export already warns about a macro that it changed to a page link.
+func TestLoadWarningsNamesMacroLinkOnce(t *testing.T) {
+	cfg := keptFixture(t, "[[TitleIndex]]", "[[TitleIndex]]", "")
+	var export exporter.ConversionWarnings
+	_, messages := utils.ConvertTracToMarkdown("[[TitleIndex]]")
+	export.Add(trac.ConversionWarning{Ticket: 1, Field: trac.FieldDescription, Message: messages[0]})
+	if _, err := export.Write(cfg.ExportOptions.ExportDir); err != nil {
+		t.Fatal(err)
+	}
+	got, _, err := LoadWarnings(cfg) // the wizard and validate
+	want := []trac.ConversionWarning{
+		{Ticket: 1, Field: trac.FieldDescription, Message: messages[0]},
+		{Ticket: 1, Field: trac.FieldComment, Comment: "2", Message: "[TitleIndex](TitleIndex.md) kept: " + noWikiPage},
+	}
+	if err != nil || !reflect.DeepEqual(got, want) {
+		t.Errorf("%v\n got %+v\nwant %+v", err, got, want)
+	}
+	// The export log.
+	if got, err := KeptReferences(cfg); err != nil || !reflect.DeepEqual(got, want[1:]) {
+		t.Errorf("export log: %v\n got %+v\nwant %+v", err, got, want[1:])
 	}
 }
 

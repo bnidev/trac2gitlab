@@ -63,8 +63,22 @@ func TestTicketReferences(t *testing.T) {
 			t.Errorf("Rewrite(%q) = %q, want it unchanged", in, got)
 		}
 	}
-	if got, want := r.RewriteTitle("ticket:3 and comment:2:ticket:2"), "#3 and comment:2:ticket:2"; got != want {
-		t.Errorf("RewriteTitle = %q, want %q", got, want)
+}
+
+func TestRewriteTitle(t *testing.T) {
+	r := testRefs()
+	for in, want := range map[string]string{
+		"ticket:3 and comment:2:ticket:1": "#5 and comment:2:ticket:1",
+		"see ticket:3 in wiki:my":         "see #5 in wiki:my",
+		"fix wiki:local-dev-setup#part":   "fix wiki:local-dev-setup#part",
+		"fix wiki:local-dev-setup":        "fix wiki:local-dev-setup",
+		`[wiki:"My Page" x]`:              `[wiki:"My Page" x]`,
+		"broken by changeset:abc1234":     "broken by changeset:abc1234",
+		"broken by [abc1234]":             "broken by [abc1234]",
+	} {
+		if got := r.RewriteTitle(in); got != want {
+			t.Errorf("RewriteTitle(%q) = %q, want %q", in, got, want)
+		}
 	}
 }
 

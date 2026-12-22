@@ -30,22 +30,40 @@ func LoadWarnings(cfg *config.Config) (warnings []trac.ConversionWarning, found 
 	return exporter.SortWarnings(append(warnings, kept...)), found, nil
 }
 
+const noWikiPage = "no imported wiki page with that name"
+
+var reMacroLink = regexp.MustCompile(`^\[\[(\w+)\]\] changed to a page link`)
+
 // KeptReferences lists the references in the exported tickets, comments and
 // wiki pages that the importer cannot resolve and leaves as Trac text. It
 // applies the importer's own rules to data/ and the mappings, as if every
 // attachment were uploaded: a failed upload is an error of its phase. Nothing
 // is stored, so the list is the same for a dry-run, a real run, a resumed run
-// and any target, and always fits the current export and mappings.
+// and any target, and always fits the current export and mappings. A macro that
+// the export already reported as changed to a page link is left out.
 func KeptReferences(cfg *config.Config) ([]trac.ConversionWarning, error) {
 	refs, err := loadReferences(cfg)
 	if err != nil {
 		return nil, err
 	}
+	exported, _, err := exporter.LoadConversionWarnings(cfg.ExportOptions.ExportDir)
+	if err != nil {
+		return nil, err
+	}
+	reported := map[trac.ConversionWarning]bool{}
+	for _, w := range exported {
+		if m := reMacroLink.FindStringSubmatch(w.Message); m != nil {
+			w.Message = fmt.Sprintf("[%s](%s.md) kept: %s", m[1], m[1], noWikiPage)
+			reported[w] = true
+		}
+	}
 	var warnings []trac.ConversionWarning
 	add := func(where trac.ConversionWarning, text, noAttachment string) {
 		for _, message := range keptReferences(refs, text, noAttachment, cfg.References.Enabled) {
 			where.Message = message
-			warnings = append(warnings, where)
+			if !reported[where] {
+				warnings = append(warnings, where)
+			}
 		}
 	}
 
@@ -130,9 +148,14 @@ func keptReferences(refs *references.Refs, text, noAttachment string, tracLinks 
 		noAttachment,
 		"no commit for it in the changeset mapping",
 		"not in the ticket mapping",
-		"no imported wiki page with that name",
+		noWikiPage,
 	}
 	utils.OutsideCode(refs.Rewrite(text), func(text string) string {
+		if tracLinks {
+			for _, link := range references.WikiLinks(text) {
+				messages = append(messages, link+" kept: "+noWikiPage)
+			}
+		}
 		for _, m := range reKeptRef.FindAllStringSubmatch(text, -1) {
 			for i, reason := range reasons {
 				ref := strings.TrimRight(m[i+1], ".,;:!?")

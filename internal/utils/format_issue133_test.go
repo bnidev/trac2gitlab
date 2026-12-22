@@ -19,7 +19,7 @@ func TestConvertQuotedWikiLinks(t *testing.T) {
 		"inline code":    {"`[wiki:\"A b\" x]` {{{[wiki:\"A b\" x]}}}", "`[wiki:\"A b\" x]` `[wiki:\"A b\" x]`"},
 		"code block":     {"{{{\n[wiki:\"A b\" x]\n}}}", "```\n[wiki:\"A b\" x]\n```"},
 		"unquoted label": {`[wiki:Page "the label"]`, `["the label"](Page.md)`},
-		"unquoted":       {`[wiki:Guide/Page#part label]`, `[label](Guide/Page#part.md)`},
+		"unquoted":       {`[wiki:Guide/Page#part label]`, `[label](<Guide/Page.md#part>)`},
 	} {
 		t.Run(name, func(t *testing.T) {
 			if got := TracToMarkdown(tc.in); got != tc.want {

@@ -11,9 +11,9 @@ import (
 	"github.com/bnidev/trac2gitlab/pkg/trac"
 )
 
-// TestQuotedWikiLinkEverywhere imports the same quoted wiki link in a ticket
+// TestWikiLinksEverywhere imports the same wiki links in a ticket
 // description, a comment and a wiki page.
-func TestQuotedWikiLinkEverywhere(t *testing.T) {
+func TestWikiLinksEverywhere(t *testing.T) {
 	fake := &fakeTarget{milestoneState: "active"}
 	mux := fake.mux()
 	pages := map[string]string{}
@@ -32,7 +32,7 @@ func TestQuotedWikiLinkEverywhere(t *testing.T) {
 	cfg.References.Enabled = true
 	cfg.GitLab.ProjectPath = "g/p"
 
-	text := utils.TracToMarkdown(`see [wiki:"Guide/First Steps#intro" the guide]`)
+	text := utils.TracToMarkdown(`see [wiki:"Guide/First Steps#intro" the guide], [wiki:Start#part a], [[wiki:Start|b]], wiki:Start#part`)
 	quoted, _ := json.Marshal(text)
 	dir := cfg.ExportOptions.ExportDir
 	writeFixture(t, filepath.Join(dir, "tickets", "ticket-1.json"), `{"ID":1,"TimeCreated":"2020-01-02T03:04:05Z","TimeChanged":"2020-01-02T03:04:05Z",
@@ -56,7 +56,8 @@ func TestQuotedWikiLinkEverywhere(t *testing.T) {
 		t.Fatalf("notes: %+v, %v", res, err)
 	}
 
-	want := "see [the guide](" + cfg.GitLab.BaseURL + "/g/p/-/wikis/Guide/First-Steps#intro)"
+	start := cfg.GitLab.BaseURL + "/g/p/-/wikis/Start"
+	want := "see [the guide](" + cfg.GitLab.BaseURL + "/g/p/-/wikis/Guide/First-Steps#intro), [a](" + start + "#part), [b](" + start + "), [Start#part](" + start + "#part)"
 	for where, got := range map[string]string{
 		"description": fake.issue["description"].(string),
 		"comment":     fake.notes[0].Body,
