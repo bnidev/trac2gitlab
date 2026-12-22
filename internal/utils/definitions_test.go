@@ -51,7 +51,7 @@ func TestDoubleColonIsNoDefinition(t *testing.T) {
 		"list item":         {" * a:: b\n 1. c:: d", "* a:: b\n1. c:: d"},
 		"table":             {" ||a:: b||c::d||", "| a:: b | c::d |\n| --- | --- |"},
 		"heading":           {"= std::vector =\n== a:: b ==", "# std::vector\n## a:: b"},
-		"indented heading":  {" == a:: b ==", " == a:: b =="},
+		"indented heading":  {" == a:: b ==", "## a:: b"},
 		"no term":           {" :: x", " :: x"},
 		"three colons":      {" a::: x", " a::: x"},
 		"code block":        {"{{{\n a:: b\n}}}", "```\n a:: b\n```"},

@@ -93,6 +93,10 @@ show up before the import, and one that a new mapping resolves is gone.
 
 - Explicit heading anchors (`== Install == #setup`) are dropped. GitLab makes
   its own anchors from the heading text, so links to the old anchor break.
+- As in Trac, a line that starts with spaces, one to six `=` and another space is
+  a heading. So an indented line such as `  = 5` becomes one too. To keep
+  such text, put it into a code block in Trac. Exports of older versions did not
+  convert indented headings. Run the export again, then the import.
 - Lettered and roman lists (`a.`, `i.`) become numbered lists. Markdown has no
   other kind. Nesting is kept.
 - `[[TOC]]` and `[[PageOutline]]` become GitLab's `[[_TOC_]]`, which takes no

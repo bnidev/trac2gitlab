@@ -43,6 +43,38 @@ func TestConvertHeadings(t *testing.T) {
 	})
 }
 
+// As in Trac, a heading can be indented. Then it needs whitespace after the
+// equals signs.
+func TestConvertIndentedHeadings(t *testing.T) {
+	runConversionCases(t, map[string]conversionCase{
+		"one space":          {in: " == Sub ==", want: "## Sub"},
+		"several spaces":     {in: "     = Title =", want: "# Title"},
+		"tab":                {in: "\t==\tSub\t==", want: "## Sub"},
+		"no closer":          {in: "  == Sub", want: "## Sub"},
+		"number":             {in: "  = 5", want: "# 5"},
+		"windows lines":      {in: "a\r\n  == Sub ==\r\nb\r\n", want: "a\r\n## Sub\r\nb\r\n"},
+		"anchor":             {in: "  == Sub == #a-1", want: "## Sub", warnings: 1},
+		"anchor no closer":   {in: " == Sub #a", want: "## Sub", warnings: 1},
+		"ticket at the end":  {in: "  == Fix #12", want: "## Fix #12"},
+		"ticket in title":    {in: "  == Fix #12 ==", want: "## Fix #12"},
+		"inline code":        {in: "  == `a = b` {{{c}}} ==", want: "## `a = b` `c`"},
+		"link":               {in: "  == [http://a.org/x__y__ l] ==", want: "## [l](http://a.org/x__y__)"},
+		"double colon":       {in: "  == a:: b ==", want: "## a:: b"},
+		"bold":               {in: " == '''b''' ==", want: "## **b**"},
+		"after a paragraph":  {in: "a\n  == Sub ==\nb", want: "a\n## Sub\nb"},
+		"after a list item":  {in: " * a\n   == Sub ==\n * b", want: "* a\n## Sub\n* b"},
+		"after a quote":      {in: "  a\n  == Sub ==\n  b", want: "> a\n## Sub\n> b"},
+		"after a definition": {in: " a:: x\n   == Sub ==", want: "a\n: x\n\n## Sub"},
+		"after a term":       {in: " a::\n   == Sub ==", want: "a\n:\n\n## Sub"},
+		"with contents":      {in: "[[PageOutline]]\n == Sub ==", want: "[[_TOC_]]\n## Sub"},
+		"code block":         {in: "{{{\n  == Sub ==\n}}}", want: "```\n  == Sub ==\n```"},
+		"indented block":     {in: "  {{{\n  == Sub ==\n  }}}", want: "```\n  == Sub ==\n```"},
+		"no space":           {in: "  ==x==\n  =y", want: "> ==x==\n> =y"},
+		"only equals":        {in: "  ==", want: "> =="},
+		"seven equals":       {in: "  ======= x", want: "> ======= x"},
+	})
+}
+
 func TestConvertWarningsNamed(t *testing.T) {
 	_, warnings := ConvertTracToMarkdown("== Install == #setup")
 	want := []string{`heading anchor "#setup" dropped: GitLab makes its own anchors`}

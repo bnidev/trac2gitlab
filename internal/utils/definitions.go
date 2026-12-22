@@ -10,8 +10,9 @@ var (
 	// term:: text. As in Trac, the line is indented, and :: ends the term only
 	// before a space or the end of the line, so std::vector is no term.
 	reDefinition = regexp.MustCompile(`^\s+(\S|\S.*?[^:])::(?:\s+(.*))?$`)
-	// Rows of a table, headings and quotes are no part of a definition list.
-	reNoDefinition = regexp.MustCompile(`^\s*(?:\|\||={1,6}\s|>)`)
+	// Rows of a table and quotes are no part of a definition list. Headings are
+	// converted before, and are not indented any more.
+	reNoDefinition = regexp.MustCompile(`^\s*(?:\|\||>)`)
 	reMarkerLine   = regexp.MustCompile("^\\s*\x01(\\d+)\x01\\s*$")
 	reCodeLine     = regexp.MustCompile(`\n([^\n])`)
 )

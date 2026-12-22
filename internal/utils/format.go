@@ -148,24 +148,32 @@ var (
 	// = Heading =, with optional closing equals signs and an explicit anchor.
 	reHeading       = regexp.MustCompile(`(?m)^(={1,6})[ \t]*(.+?)[ \t]*(\r?)$`)
 	reHeadingAnchor = regexp.MustCompile(`[ \t]+(#\S+)$`)
+	// The same with indentation. As in Trac, it needs a space after the equals
+	// signs, and an anchor does not start with a digit: that is a ticket.
+	reIndentedHeading       = regexp.MustCompile(`(?m)^[ \t]+(={1,6})[ \t]+(\S.*?)[ \t]*(\r?)$`)
+	reIndentedHeadingAnchor = regexp.MustCompile(`[ \t]+(#[\pL_:][\pL\pN_:.-]*)$`)
 )
 
 // convertHeadings rewrites = Heading = as # Heading. The closing equals signs
 // are optional in Trac. GitLab makes its own anchors, so an explicit Trac anchor
 // (== Heading == #anchor) is dropped with a warning.
 func convertHeadings(input string, warn func(string, ...any)) string {
-	return reHeading.ReplaceAllStringFunc(input, func(m string) string {
-		parts := reHeading.FindStringSubmatch(m)
-		text := parts[2]
-		if anchor := reHeadingAnchor.FindStringSubmatch(text); anchor != nil {
-			warn("heading anchor %q dropped: GitLab makes its own anchors", anchor[1])
-			text = strings.TrimSuffix(text, anchor[0])
-		}
-		if title := strings.TrimSpace(strings.TrimRight(text, "= \t")); title != "" {
-			text = title
-		}
-		return strings.Repeat("#", len(parts[1])) + " " + text + parts[3]
-	})
+	convert := func(input string, heading, anchor *regexp.Regexp) string {
+		return heading.ReplaceAllStringFunc(input, func(m string) string {
+			parts := heading.FindStringSubmatch(m)
+			text := parts[2]
+			if a := anchor.FindStringSubmatch(text); a != nil {
+				warn("heading anchor %q dropped: GitLab makes its own anchors", a[1])
+				text = strings.TrimSuffix(text, a[0])
+			}
+			if title := strings.TrimSpace(strings.TrimRight(text, "= \t")); title != "" {
+				text = title
+			}
+			return strings.Repeat("#", len(parts[1])) + " " + text + parts[3]
+		})
+	}
+	input = convert(input, reHeading, reHeadingAnchor)
+	return convert(input, reIndentedHeading, reIndentedHeadingAnchor)
 }
 
 // convertLists rewrites Trac list items as Markdown ones. Trac nests items by
