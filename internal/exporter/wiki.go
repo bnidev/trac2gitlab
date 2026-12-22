@@ -7,34 +7,41 @@ import (
 	"log/slog"
 	"os"
 	"path/filepath"
+	"slices"
+	"strings"
 	"sync"
 
 	"github.com/bnidev/trac2gitlab/internal/config"
+	"github.com/bnidev/trac2gitlab/internal/state"
 	"github.com/bnidev/trac2gitlab/pkg/trac"
 )
 
-// errWikiPageExcluded signals that a page was skipped on purpose, so the caller
-// does not treat it as a failure.
-var errWikiPageExcluded = errors.New("wiki page excluded")
+// excludedError signals that a page was skipped on purpose, so the caller does
+// not treat it as a failure.
+type excludedError state.ExcludedPage
 
-// ExportWiki exports wiki pages from Trac and saves them as Markdown files
-func ExportWiki(client *trac.Client, config *config.Config) error {
+func (excludedError) Error() string { return "wiki page excluded" }
+
+// ExportWiki exports wiki pages from Trac and saves them as Markdown files. It
+// returns the excluded pages, sorted by name; their files of an earlier export
+// stay as they are.
+func ExportWiki(client *trac.Client, config *config.Config) ([]state.ExcludedPage, error) {
 	slog.Info("Starting wiki export...")
 
 	pages, err := client.GetWikiPageNames()
 	if err != nil {
-		return fmt.Errorf("failed to get wiki page names: %w", err)
+		return nil, fmt.Errorf("failed to get wiki page names: %w", err)
 	}
 	if len(pages) == 0 {
 		slog.Info("No wiki pages found, skipping export.")
-		return nil
+		return nil, nil
 	}
 
 	slog.Debug("Wiki pages found", "count", len(pages))
 
 	wikiDir := filepath.Join(config.ExportOptions.ExportDir, "wiki")
 	if err := os.MkdirAll(wikiDir, 0755); err != nil {
-		return fmt.Errorf("failed to create wiki directory: %w", err)
+		return nil, fmt.Errorf("failed to create wiki directory: %w", err)
 	}
 
 	const concurrency = 10
@@ -42,7 +49,7 @@ func ExportWiki(client *trac.Client, config *config.Config) error {
 	var wg sync.WaitGroup
 	var mu sync.Mutex
 	var failed failures
-	skipped := 0
+	var excluded []state.ExcludedPage
 	done := 0
 	config.ReportProgress(0, len(pages))
 
@@ -58,9 +65,10 @@ func ExportWiki(client *trac.Client, config *config.Config) error {
 			done++
 			config.ReportProgress(done, len(pages))
 			mu.Unlock()
-			if errors.Is(err, errWikiPageExcluded) {
+			var skipped excludedError
+			if errors.As(err, &skipped) {
 				mu.Lock()
-				skipped++
+				excluded = append(excluded, state.ExcludedPage(skipped))
 				mu.Unlock()
 				return
 			}
@@ -71,8 +79,9 @@ func ExportWiki(client *trac.Client, config *config.Config) error {
 	}
 
 	wg.Wait()
-	slog.Info("Wiki export finished", "count", len(pages)-skipped, "excluded", skipped)
-	return failed.err()
+	slog.Info("Wiki export finished", "count", len(pages)-len(excluded), "excluded", len(excluded))
+	slices.SortFunc(excluded, func(a, b state.ExcludedPage) int { return strings.Compare(a.Name, b.Name) })
+	return excluded, failed.err()
 }
 
 func exportWikiPage(client *trac.Client, wikiDir, pageName string, pageIndex, totalPages int, config *config.Config) error {
@@ -83,7 +92,7 @@ func exportWikiPage(client *trac.Client, wikiDir, pageName string, pageIndex, to
 
 	if config.ExportOptions.WikiExcluded(pageName, wikiMeta.Author) {
 		slog.Info("Skipping excluded wiki page", "page", pageName, "author", wikiMeta.Author)
-		return errWikiPageExcluded
+		return excludedError{Name: pageName, Author: wikiMeta.Author}
 	}
 
 	slog.Debug("Exporting wiki page", "current", pageIndex+1, "total", totalPages, "page", pageName)

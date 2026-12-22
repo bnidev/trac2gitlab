@@ -14,6 +14,7 @@ import (
 	"github.com/bnidev/trac2gitlab/internal/identity"
 	"github.com/bnidev/trac2gitlab/internal/importer"
 	"github.com/bnidev/trac2gitlab/internal/state"
+	"github.com/bnidev/trac2gitlab/internal/utils"
 	"github.com/bnidev/trac2gitlab/pkg/gitlab"
 	"github.com/bnidev/trac2gitlab/pkg/trac"
 )
@@ -163,7 +164,7 @@ func Run(cfg *config.Config) *Report {
 				for _, author := range missing {
 					names = append(names, author.Name)
 				}
-				report.notice("New authors", "not in mappings/users.yaml (%d): %s. Their content gets an explicit footer; run Discover authors again to add them", len(names), firstTen(names))
+				report.notice("New authors", "not in mappings/users.yaml (%d): %s. Their content gets an explicit footer; run Discover authors again to add them", len(names), utils.FirstTen(names))
 			}
 			if emailsEnabled && cfg.ImportOptions.AssignOwners {
 				checkOwnerEmails(report, result, users)
@@ -178,11 +179,15 @@ func Run(cfg *config.Config) *Report {
 		for _, id := range long {
 			names = append(names, fmt.Sprintf("#%d", id))
 		}
-		report.notice("Ticket titles", "longer than the 255 characters GitLab allows (%d): %s. They get shortened, and the full title goes into the description", len(names), firstTen(names))
+		report.notice("Ticket titles", "longer than the 255 characters GitLab allows (%d): %s. They get shortened, and the full title goes into the description", len(names), utils.FirstTen(names))
 	}
 
 	if problem := state.ExportProblem(cfg.ProjectDir); problem != "" {
 		report.notice("Export", "the last Trac export is incomplete, and what is missing will not be migrated: %s", problem)
+	}
+
+	if text := importer.IncludedAgainText(cfg); text != "" {
+		report.notice("Wiki pages", "%s", text)
 	}
 
 	report.evaluate()
@@ -269,14 +274,7 @@ func checkCommits(report *Report, client *gitlab.Client, projectID any, cfg *con
 	for i, sha := range missing {
 		missing[i] = sha[:min(len(sha), 12)]
 	}
-	report.notice(name, "mapped commits not found in the GitLab project (%s): %s. Links to them would lead nowhere; push the converted repository with its commits unchanged, or correct the changeset mapping", of, firstTen(missing))
-}
-
-func firstTen(names []string) string {
-	if len(names) <= 10 {
-		return strings.Join(names, ", ")
-	}
-	return fmt.Sprintf("%s and %d more", strings.Join(names[:10], ", "), len(names)-10)
+	report.notice(name, "mapped commits not found in the GitLab project (%s): %s. Links to them would lead nowhere; push the converted repository with its commits unchanged, or correct the changeset mapping", of, utils.FirstTen(missing))
 }
 
 func checkGitLabRole(report *Report, client *gitlab.Client, projectID any) {

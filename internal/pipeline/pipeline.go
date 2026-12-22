@@ -129,6 +129,7 @@ func Export(cfg *config.Config, progress *Progress) error {
 		return err
 	}
 	makeMappingDir(cfg)
+	var excluded []state.ExcludedPage
 	steps := []struct {
 		name    string
 		enabled bool
@@ -137,7 +138,10 @@ func Export(cfg *config.Config, progress *Progress) error {
 		{"ticket fields", cfg.ExportOptions.IncludeTicketFields, func() error { return exporter.ExportTicketFields(client, cfg) }},
 		{"tickets", true, func() error { return exporter.ExportTickets(client, cfg) }},
 		{"milestones", true, func() error { return exporter.ExportMilestones(client, cfg) }},
-		{"wiki", cfg.ExportOptions.IncludeWiki, func() error { return exporter.ExportWiki(client, cfg) }},
+		{"wiki", cfg.ExportOptions.IncludeWiki, func() (err error) {
+			excluded, err = exporter.ExportWiki(client, cfg)
+			return err
+		}},
 		{"users", cfg.ExportOptions.IncludeUsers, func() error { return exporter.ExportUsers(client, cfg) }},
 	}
 	var enabled []string
@@ -188,7 +192,7 @@ func Export(cfg *config.Config, progress *Progress) error {
 	}
 	exportErr := errors.Join(errs...)
 	now := time.Now().UTC()
-	record := state.Export{Status: state.StatusCompleted, StartedAt: start, FinishedAt: &now}
+	record := state.Export{Status: state.StatusCompleted, StartedAt: start, FinishedAt: &now, WikiExcluded: excluded}
 	if exportErr != nil {
 		record.Status, record.Error = state.StatusFailed, exportErr.Error()
 	}

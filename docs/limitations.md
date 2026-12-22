@@ -122,8 +122,15 @@ in GitLab after the migration.
 
 Both leave out warnings of wiki pages that `wiki_exclude` or
 `wiki_exclude_authors` excludes, because these pages are not imported. The file
-keeps them, so they come back when you no longer exclude the page. Only if you ran
-an export while the page was excluded, run the export again to get them back.
+keeps them, so they come back when you no longer exclude the page.
+
+An export does not read excluded wiki pages, and it leaves their files of an
+older export in `data/wiki`. If you include such a page again, `data/` has an old
+copy of it or none, and its conversion warnings are missing. The wizard's Export
+step, preflight and `validate` then name the page and ask you to run the export
+again. This is a warning and blocks nothing. It is gone after the next export.
+The pages are recorded in `state/export.yaml`. An export made by an older version
+has no such record, so nothing is reported until you run a new export.
 
 The wizard and `validate` also list the references that the import cannot resolve and keeps as
 Trac text. These depend on your mappings and configuration, so they are not in

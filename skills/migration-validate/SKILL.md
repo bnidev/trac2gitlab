@@ -45,7 +45,10 @@ Read-only against both systems.
    - **Incomplete export** — `state/export.yaml` says the last export failed or
      was interrupted. Always `FAIL`, even when all counts match: what was never
      exported is not in the counts. The error names what failed.
-   - **Warnings** — timestamp drift, author not patched, owner not
+   - **Wiki pages left out by the last export but no longer excluded** — a
+     warning. GitLab has an old copy or none, and their conversion warnings are
+     missing from the report. Rerun `export`, then `migrate` and `validate`.
+   - **Other warnings** — timestamp drift, author not patched, owner not
      assigned, missing labels,
      unlinked attachments. Decide with the user whether each is acceptable.
    - **Conversion warnings** — Trac markup the export kept or changed, from

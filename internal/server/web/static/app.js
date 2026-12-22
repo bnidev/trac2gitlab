@@ -960,6 +960,7 @@ async function loadExportCounts() {
     renderPlan();
     renderConversion(sum.exists ? sum.conversion : null);
     renderChangesets(sum.exists ? sum.changesets : null);
+    renderIncludedAgain(sum.exists ? sum.includedAgain : "");
     if (!sum.exists) { el.hidden = true; return; }
     el.textContent = "Exported: " + sum.tickets + " tickets, " + sum.comments + " comments, " +
       sum.attachments + " attachments, " + sum.wikiPages + " wiki pages" +
@@ -967,7 +968,16 @@ async function loadExportCounts() {
     el.hidden = false;
   } catch {
     if (seq !== countsSeq) return;
-    el.hidden = true; renderConversion(null); renderChangesets(null);
+    el.hidden = true; renderConversion(null); renderChangesets(null); renderIncludedAgain("");
+  }
+}
+
+// renderIncludedAgain names wiki pages that need a new export: at the top of the
+// step and next to the button that saves the exclusions.
+function renderIncludedAgain(text) {
+  for (const el of document.querySelectorAll("[data-included-again]")) {
+    if (text) setNote(el, "warn", text + ".");
+    else el.hidden = true;
   }
 }
 
@@ -1052,8 +1062,9 @@ async function pollJob() {
   if (!app.job || app.job.exists === false || app.job.status !== "running") {
     await refreshStatus();
     // The mapping, for the count of new authors. Unsaved edits stay.
-    if (app.job?.kind === "export") await loadUsers().catch(() => {});
-    if (app.job?.kind === "export" && app.job.status === "completed") {
+    if (app.job?.kind === "export") {
+      // Also after a failed export: it replaced most of data/.
+      await loadUsers().catch(() => {});
       await refreshWiki().catch(() => {});
       await loadExportCounts();
     }

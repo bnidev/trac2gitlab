@@ -6,10 +6,12 @@ import (
 	"os"
 	"path/filepath"
 	"slices"
+	"strings"
 	"testing"
 
 	"github.com/bnidev/trac2gitlab/internal/config"
 	"github.com/bnidev/trac2gitlab/internal/discover"
+	"github.com/bnidev/trac2gitlab/internal/state"
 )
 
 func TestExportSummaryCountsWhatWasExported(t *testing.T) {
@@ -164,4 +166,27 @@ func TestExportSummaryConversionWarnings(t *testing.T) {
 			}
 		})
 	}
+}
+
+// Saving the exclusions is enough to see which pages need a new export.
+func TestExportSummaryPagesIncludedAgain(t *testing.T) {
+	srv, dir := newWikiProject(t, "export_options:\n  wiki_exclude: [\"Guide\"]\n")
+	if err := os.MkdirAll(filepath.Join(dir, "data", "tickets"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := state.SaveExport(dir, state.Export{Status: state.StatusCompleted, WikiExcluded: []state.ExcludedPage{{Name: "Guide", Author: "trac"}}}); err != nil {
+		t.Fatal(err)
+	}
+	check := func(want string) {
+		t.Helper()
+		_, body := serve(t, srv, "GET", "/api/export/summary?project=demo", "")
+		if got, ok := body["includedAgain"].(string); !ok || (got == "") != (want == "") || !strings.Contains(got, want) {
+			t.Errorf("includedAgain = %v, want %q", body["includedAgain"], want)
+		}
+	}
+	check("")
+	if code, body := serve(t, srv, "PUT", "/api/wiki/exclusions?project=demo", `{"exclude":[],"excludeAuthors":[]}`); code != http.StatusOK {
+		t.Fatalf("save: %d %v", code, body)
+	}
+	check("(1): Guide.")
 }
