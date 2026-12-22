@@ -6,6 +6,7 @@ import (
 	"os"
 	"path/filepath"
 	"regexp"
+	"slices"
 	"strings"
 
 	"github.com/bnidev/trac2gitlab/internal/config"
@@ -17,7 +18,8 @@ import (
 
 // LoadWarnings returns the export's conversion warnings together with the
 // references the importer keeps as Trac text, sorted. found is false when the
-// export has no conversion warnings file.
+// export has no conversion warnings file. Warnings of excluded wiki pages are
+// left out here only: the file keeps them for when a page is no longer excluded.
 func LoadWarnings(cfg *config.Config) (warnings []trac.ConversionWarning, found bool, err error) {
 	warnings, found, err = exporter.LoadConversionWarnings(cfg.ExportOptions.ExportDir)
 	if err != nil {
@@ -27,6 +29,17 @@ func LoadWarnings(cfg *config.Config) (warnings []trac.ConversionWarning, found 
 	if err != nil {
 		return nil, found, err
 	}
+	pages, err := CollectWikiPages(filepath.Join(cfg.ExportOptions.ExportDir, "wiki"))
+	if err != nil {
+		return nil, found, err
+	}
+	warnings = slices.DeleteFunc(warnings, func(w trac.ConversionWarning) bool {
+		if w.Page == "" {
+			return false // a ticket or comment
+		}
+		// Without its metadata file, a page has no known author but still a name.
+		return cfg.ExportOptions.WikiExcluded(w.Page, pages[w.Page].Meta.Author)
+	})
 	return exporter.SortWarnings(append(warnings, kept...)), found, nil
 }
 

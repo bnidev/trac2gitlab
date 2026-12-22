@@ -202,6 +202,67 @@ func TestLoadWarningsNamesMacroLinkOnce(t *testing.T) {
 	}
 }
 
+// Warnings of excluded wiki pages are left out, and come back without a new
+// export. Everything else stays.
+func TestLoadWarningsLeavesOutExcludedPages(t *testing.T) {
+	cfg := keptFixture(t, "text", "text", "[[Image(gone.png)]]") // Page.v3 by ann
+	wiki := filepath.Join(cfg.ExportOptions.ExportDir, "wiki")
+	for file, content := range map[string]string{
+		// The latest author decides, as in the import.
+		"TracGuide.v1.json": `{"name":"TracGuide","author":"bob","version":1}`,
+		"TracGuide.v2.json": `{"name":"TracGuide","author":"trac","version":2}`,
+		"TracGuide.v2.md":   "text",
+		"Edited.v1.json":    `{"name":"Edited","author":"trac","version":1}`,
+		"Edited.v2.json":    `{"name":"Edited","author":"bob","version":2}`,
+		"Edited.v2.md":      "text",
+	} {
+		writeFixture(t, filepath.Join(wiki, file), content)
+	}
+	var export exporter.ConversionWarnings
+	export.Add(trac.ConversionWarning{Ticket: 1, Field: trac.FieldDescription, Message: "m"})
+	export.Add(trac.ConversionWarning{Ticket: 1, Field: trac.FieldComment, Comment: "2", Message: "m"})
+	for page, version := range map[string]int64{"Edited": 2, "NoFile": 1, "Page": 3, "TracGuide": 2} {
+		export.Add(trac.ConversionWarning{Page: page, Version: version, Field: trac.FieldPage, Message: "m"})
+	}
+	if _, err := export.Write(cfg.ExportOptions.ExportDir); err != nil {
+		t.Fatal(err)
+	}
+	const tickets = "description comment "
+	for _, tc := range []struct {
+		name           string
+		names, authors []string
+		want           string
+	}{
+		{"nothing excluded", nil, nil, tickets + "Edited NoFile Page Page TracGuide"},
+		{"by name", []string{"Page"}, nil, tickets + "Edited NoFile TracGuide"},
+		{"by glob", []string{"Trac*"}, nil, tickets + "Edited NoFile Page Page"},
+		{"by author", nil, []string{"Trac"}, tickets + "Edited NoFile Page Page"},
+		{"no metadata file, by name", []string{"NoF*"}, nil, tickets + "Edited Page Page TracGuide"},
+		{"every page", []string{"*"}, nil, strings.TrimSpace(tickets)},
+		{"invalid glob", []string{"[abc"}, nil, tickets + "Edited NoFile Page Page TracGuide"},
+		{"no longer excluded", nil, nil, tickets + "Edited NoFile Page Page TracGuide"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			cfg.ExportOptions.WikiExclude, cfg.ExportOptions.WikiExcludeAuthors = tc.names, tc.authors
+			warnings, found, err := LoadWarnings(cfg)
+			if err != nil || !found {
+				t.Fatalf("found=%v, %v", found, err)
+			}
+			var got []string
+			for _, w := range warnings {
+				if w.Page != "" {
+					got = append(got, w.Page)
+				} else {
+					got = append(got, w.Field)
+				}
+			}
+			if strings.Join(got, " ") != tc.want {
+				t.Errorf("got  %q\nwant %q", got, tc.want)
+			}
+		})
+	}
+}
+
 func TestKeptReferencesFollowConfigAndMappings(t *testing.T) {
 	cfg := keptFixture(t, "ticket:9 [[Image(own.png)]]", "", "")
 	if got := keptMessages(t, cfg); len(got) != 1 || !strings.HasPrefix(got[0], "ticket:9 kept") {

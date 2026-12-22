@@ -120,7 +120,12 @@ version. The wizard's Export step shows them, and `validate` lists them
 in `reports/validation.md`, grouped by ticket and wiki page. Check those places
 in GitLab after the migration.
 
-Both places also list the references that the import cannot resolve and keeps as
+Both leave out warnings of wiki pages that `wiki_exclude` or
+`wiki_exclude_authors` excludes, because these pages are not imported. The file
+keeps them, so they come back when you no longer exclude the page. Only if you ran
+an export while the page was excluded, run the export again to get them back.
+
+The wizard and `validate` also list the references that the import cannot resolve and keeps as
 Trac text. These depend on your mappings and configuration, so they are not in
 the file. They are worked out from `data/` and `mappings/` each time, so they
 show up before the import, and one that a new mapping resolves is gone.
