@@ -34,7 +34,7 @@ cannot preserve them, the migration must not start. There is no
    |---|---|---|
    | `READY` | all checks pass | proceed |
    | `READY WITH WARNINGS` | non-empty target, incomplete export, unresolved users, mapped GitLab usernames that do not exist, plugin version, etc. | list every warning and get explicit acceptance |
-   | `NOT READY` | Trac unreachable/methods missing, GitLab unreachable, identity file missing, target content would be overwritten | stop; fix and rerun |
+   | `NOT READY` | Trac unreachable/methods missing, GitLab unreachable, identity file missing, target content (issue, milestone, or wiki page) would be overwritten | stop; fix and rerun |
    | `BLOCKED` | current role cannot set historical timestamps | stop; no target writes |
 
 4. **Permission gate.**
@@ -69,6 +69,10 @@ cannot preserve them, the migration must not start. There is no
      `Trac #N → GitLab #N` parity matters.
    - If issues already exist, record the offset as a warning and get explicit
      confirmation before importing.
+   - If preflight names issues, milestones, or wiki pages that would be
+     overwritten, stop. The engine has no override. The user picks an empty
+     project, or renames or removes that content in GitLab themselves. Never
+     edit `data/trac-milestones.json` to get past this check.
 
 7. **Report and hand off.** Summarise: verdict, role, warnings, unresolved users,
    target issue count, and next step (`trac-to-gitlab`). Do not mutate GitLab.

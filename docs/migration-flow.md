@@ -19,6 +19,7 @@ projects/<name>/
 │   ├── tickets/
 │   ├── wiki/
 │   ├── conversion-warnings.json  # markup not converted exactly
+│   ├── trac-milestones.json
 │   ├── trac-notes.json
 │   ├── trac-attachments.json
 │   └── trac-wiki-attachments.json
@@ -70,7 +71,8 @@ and the next `--execute` continues from `last_execute`.
 
 Per-object mappings (`data/trac-notes.json`, `data/trac-attachments.json`,
 `data/trac-wiki-attachments.json`) let reruns skip completed objects. Rerun the
-same command to retry failed work.
+same command to retry failed work. `data/trac-milestones.json` records which
+milestones the migration created, so a rerun can tell them from yours.
 
 `trac2gitlab status --project-dir projects/<name>` prints the current state;
 add `--json` for agents/UI.
@@ -112,3 +114,7 @@ authors, and owners. Missing objects are errors; author/timestamp drift and a
 lost owner are warnings, and so is a mapped owner who is not the assignee when
 `assign_owners` is on. It
 also lists the export's conversion warnings, grouped by ticket and wiki page.
+
+If the last export is incomplete, the verdict is `FAIL` and the report names the
+export error, because missing content cannot be compared. Rerun the export, then
+migrate and validate again.

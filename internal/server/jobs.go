@@ -2,6 +2,7 @@ package server
 
 import (
 	"fmt"
+	"path/filepath"
 	"sync"
 	"time"
 
@@ -21,6 +22,8 @@ type Job struct {
 	// Steps holds the live progress of this run's export steps or import
 	// phases. It lives in memory only, so counting objects costs no disk I/O.
 	Steps []pipeline.Step `json:"steps,omitempty"`
+	// target is the GitLab project an execute writes to, "" for other jobs.
+	target string
 }
 
 // setStep records the latest state of one step, keeping first-seen order.
@@ -42,24 +45,56 @@ func (j *Job) append(line string) {
 }
 
 // Jobs is a per-project background job registry. At most one job runs per
-// project directory at a time.
+// project directory at a time, and at most one execute per GitLab project.
 type Jobs struct {
 	mu   sync.Mutex
 	byID map[string]*Job
 	seq  uint64
+	// executed holds the last ended execute of each GitLab project.
+	executed map[string]lastExecute
 }
 
-func NewJobs() *Jobs { return &Jobs{byID: make(map[string]*Job)} }
+type lastExecute struct {
+	project string
+	endedAt time.Time
+}
+
+func NewJobs() *Jobs {
+	return &Jobs{byID: make(map[string]*Job), executed: make(map[string]lastExecute)}
+}
 
 // Start launches fn in the background unless the project already has a
-// running job. The returned job is safe to read via Get; Log appends are
-// serialized through the registry mutex.
+// running job. It returns a copy of the job as it started; use Latest to
+// follow it.
 func (r *Jobs) Start(project, kind string, fn func(j *Job) error) (*Job, error) {
+	return r.start(project, kind, "", time.Time{}, fn)
+}
+
+// StartExecute is Start for a run that writes to the GitLab project target. It
+// also refuses when another project is executing there, or has done so since
+// checkedAt, the time of this project's preflight.
+func (r *Jobs) StartExecute(project, target string, checkedAt time.Time, fn func(j *Job) error) (*Job, error) {
+	return r.start(project, "execute", target, checkedAt, fn)
+}
+
+func (r *Jobs) start(project, kind, target string, checkedAt time.Time, fn func(j *Job) error) (*Job, error) {
 	r.mu.Lock()
 	for _, j := range r.byID {
 		if j.Project == project && j.Status == "running" {
 			r.mu.Unlock()
 			return nil, fmt.Errorf("a %s job is already running for this project", j.Kind)
+		}
+	}
+	if target != "" {
+		for _, j := range r.byID {
+			if j.target == target && j.Status == "running" {
+				r.mu.Unlock()
+				return nil, fmt.Errorf("project %q is already writing to this GitLab project; wait until it finishes, then run preflight again", filepath.Base(j.Project))
+			}
+		}
+		if last, ok := r.executed[target]; ok && last.project != project && !checkedAt.After(last.endedAt) {
+			r.mu.Unlock()
+			return nil, fmt.Errorf("project %q has executed into this GitLab project since the last preflight; run preflight again", filepath.Base(last.project))
 		}
 	}
 	// Keep only the latest job per project: drop this project's finished
@@ -70,30 +105,31 @@ func (r *Jobs) Start(project, kind string, fn func(j *Job) error) (*Job, error) 
 		}
 	}
 	r.seq++
-	job := &Job{ID: fmt.Sprintf("%s-%d", kind, r.seq), Kind: kind, Project: project, Status: "running", StartedAt: time.Now().UTC()}
+	job := &Job{ID: fmt.Sprintf("%s-%d", kind, r.seq), Kind: kind, Project: project, Status: "running", StartedAt: time.Now().UTC(), target: target}
 	job.append(kind + " started")
 	r.byID[job.ID] = job
+	started := *job
 	r.mu.Unlock()
 
 	go func() {
-		if err := fn(job); err != nil {
-			r.mu.Lock()
+		err := fn(job)
+		r.mu.Lock()
+		defer r.mu.Unlock()
+		if err != nil {
 			job.Status = "failed"
 			job.Error = err.Error()
 			job.append("failed: " + err.Error())
-			now := time.Now().UTC()
-			job.EndedAt = &now
-			r.mu.Unlock()
-			return
+		} else {
+			job.Status = "completed"
+			job.append(kind + " completed")
 		}
-		r.mu.Lock()
-		job.Status = "completed"
-		job.append(kind + " completed")
 		now := time.Now().UTC()
 		job.EndedAt = &now
-		r.mu.Unlock()
+		if target != "" {
+			r.executed[target] = lastExecute{project: project, endedAt: now}
+		}
 	}()
-	return job, nil
+	return &started, nil
 }
 
 // Append adds a timestamped line to the job log.

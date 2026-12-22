@@ -50,6 +50,9 @@
   prefix. Use full hashes in the mapping if collisions matter.
 - Wiki links use the slug GitLab gives a page title. Use
   `mappings/wiki-pages.json` for overrides.
+- A section in a quoted wiki link (`[wiki:"Page Name#section"]`) is kept. The
+  link opens the right page, but it only jumps to the section if GitLab's own
+  heading anchor has the same name.
 - Unknown ticket/changeset/wiki references are left unchanged.
 
 ## Markup conversion
@@ -95,6 +98,18 @@ in GitLab after the migration.
 - `migrate` refuses to run, dry-run included, when an issue number or wiki page
   it needs already holds content it did not create. Existing issues outside the
   exported ticket numbers only cause a preflight warning.
+- The same applies to a milestone that has the title of a Trac milestone and that
+  the run would change. One that already matches Trac is used as it is. The
+  milestones a migration created are recorded in `data/trac-milestones.json`;
+  without that file, a rerun treats them as existing content.
+- The wizard refuses Execute while another of its projects is executing into the
+  same GitLab project. GitLab is asked which project it is, so another spelling
+  of the URL, or the ID instead of the path, makes no difference. Afterwards the
+  other project needs a new preflight, because the target has changed. The
+  wizard only knows about its own runs: it does not see `migrate --execute` on
+  the command line or a second `trac2gitlab serve`, so never run those against
+  the same GitLab project at the same time. After a restart it no longer asks
+  for the new preflight; run it yourself.
 
 ## Source and transport
 
@@ -110,7 +125,8 @@ in GitLab after the migration.
   the command exits non-zero.
 - A ticket, attachment, milestone, or wiki page that cannot be exported does not
   stop the export, but the command fails, names it, and records the export as
-  incomplete in `state/export.yaml`. Preflight warns until an export succeeds.
+  incomplete in `state/export.yaml`. Preflight warns and `validate`
+  reports `FAIL` until an export succeeds.
 - A request to Trac or GitLab fails when the server stops answering: after
   30 seconds without a connection, or 2 minutes without a response or without
   any data moving. The error names the server, and the object is recorded as a
