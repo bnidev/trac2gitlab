@@ -11,6 +11,7 @@ import (
 	"github.com/bnidev/trac2gitlab/internal/config"
 	"github.com/bnidev/trac2gitlab/internal/discover"
 	"github.com/bnidev/trac2gitlab/internal/identity"
+	"github.com/bnidev/trac2gitlab/internal/state"
 	"github.com/bnidev/trac2gitlab/pkg/gitlab"
 )
 
@@ -224,5 +225,24 @@ func TestMissingMappingNamesTheCommand(t *testing.T) {
 	}
 	if report.Verdict != "NOT READY" {
 		t.Errorf("verdict %s", report.Verdict)
+	}
+}
+
+func TestWikiPagesIncludedAgain(t *testing.T) {
+	srv := httptest.NewServer(http.NotFoundHandler())
+	t.Cleanup(srv.Close)
+	cfg := &config.Config{ProjectDir: t.TempDir()}
+	cfg.Trac.BaseURL, cfg.GitLab.BaseURL, cfg.GitLab.APIPath, cfg.GitLab.Project = srv.URL, srv.URL, "/api/v4", "g/p"
+	if err := state.SaveExport(cfg.ProjectDir, state.Export{Status: state.StatusCompleted, WikiExcluded: []state.ExcludedPage{{Name: "Guide", Author: "trac"}}}); err != nil {
+		t.Fatal(err)
+	}
+	isWiki := func(n Notice) bool { return n.Name == "Wiki pages" && strings.Contains(n.Detail, "(1): Guide.") }
+	report := Run(cfg)
+	if !slices.ContainsFunc(report.Notices, isWiki) || slices.ContainsFunc(report.Failures, isWiki) {
+		t.Errorf("want a warning about Guide, got %+v and failures %+v", report.Notices, report.Failures)
+	}
+	cfg.ExportOptions.WikiExcludeAuthors = []string{"trac"}
+	if report := Run(cfg); slices.ContainsFunc(report.Notices, isWiki) {
+		t.Errorf("Guide is still excluded: %+v", report.Notices)
 	}
 }

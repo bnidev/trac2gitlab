@@ -112,7 +112,9 @@ export_options:
 `wiki_exclude_authors` matches the author of the **latest** revision, so a
 default-named page that a human later edited (e.g. `WikiStart`) is kept. Both
 options default to empty, which migrates every page. Excluded pages are logged
-and left out of `data/wiki`; references to them stay unchanged.
+and not exported; references to them stay unchanged. Files that an older export
+wrote to `data/wiki` stay there, but the import skips them. If you include a page
+again later, [run the export again](limitations.md#markup-conversion).
 
 An invalid glob, such as `[abc` with no closing `]`, matches no page. The
 web wizard refuses one when you add it and marks any it finds in

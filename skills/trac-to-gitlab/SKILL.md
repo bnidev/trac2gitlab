@@ -30,7 +30,8 @@ Do not start if preflight is `BLOCKED` or `NOT READY`.
    keeps the import consistent with it. It exits non-zero if any phase fails;
    fix the cause and rerun. Changing `export_options` (for example
    `wiki_exclude`) takes effect only on re-export; the wiki phase logs
-   `excluded=N`.
+   `excluded=N`. A page included again needs a new export too: until then
+   `data/` has an old copy of it or none, and preflight and `validate` warn.
    Markup it could not convert exactly is listed in
    `data/conversion-warnings.json`; tell the user how many there are.
    References the import will keep as Trac text are not in that file: the export

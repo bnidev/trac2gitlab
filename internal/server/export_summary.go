@@ -66,6 +66,8 @@ func (s *Server) handleExportSummary(w http.ResponseWriter, r *http.Request) {
 		"attachments":  res.Attachments,
 		"wikiPages":    res.WikiPages,
 		"wikiExcluded": res.WikiExcluded,
+		// Wiki pages that need a new export, "" for none.
+		"includedAgain": importer.IncludedAgainText(&cfg),
 	})
 }
 

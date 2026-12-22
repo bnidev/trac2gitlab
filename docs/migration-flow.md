@@ -25,7 +25,7 @@ projects/<name>/
 │   ├── trac-wiki-attachments.json
 │   └── trac-wiki-pages.json
 ├── state/migration.yaml
-├── state/export.yaml        # whether the last export was complete
+├── state/export.yaml        # whether the last export was complete, excluded wiki pages
 ├── state/validation.yaml    # which GitLab project the last validation checked
 ├── reports/validation.md
 └── work/
@@ -177,4 +177,5 @@ project, so validate again if you changed the target.
 
 If the last export is incomplete, the verdict is `FAIL` and the report names the
 export error, because missing content cannot be compared. Rerun the export, then
-migrate and validate again.
+migrate and validate again. Do the same when the report warns about wiki pages
+that the last export left out but that are no longer excluded.

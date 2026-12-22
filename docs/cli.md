@@ -26,7 +26,8 @@ Read-only readiness check. Writes `reports/preflight.md` with
 Checks Trac XML-RPC, GitLab project/role, historical-timestamp capability,
 target issue count, content in the target that would be overwritten (issues,
 milestones, wiki pages), Trac wiki pages that would become the same GitLab page,
-an incomplete export, unresolved identities, mapped GitLab usernames that do
+an incomplete export, wiki pages that the last export left out but that are no
+longer excluded, unresolved identities, mapped GitLab usernames that do
 not exist, and mapped Git commits that the imported text links to but the project
 does not have. It looks up at most 500 commits and says so when there are more.
 Preflight names every username GitLab does not know, as a warning; if the lookup
@@ -145,7 +146,8 @@ Compares the export with GitLab and writes `reports/validation.md`. Exits
 non-zero on `FAIL`. The report also lists the conversion warnings and kept references,
 grouped by ticket and wiki page, without those of excluded wiki pages; any of them
 make the verdict `PASS WITH WARNINGS`. If the last export is incomplete, the verdict is `FAIL` and
-the export error is named. The report names the GitLab project it checked, and
+the export error is named. It warns about wiki pages that the last export left out but
+that are no longer excluded. The report names the GitLab project it checked, and
 `state/validation.yaml` records it.
 
 ## `users validate`

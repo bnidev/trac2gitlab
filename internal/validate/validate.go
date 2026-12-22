@@ -52,6 +52,9 @@ type Report struct {
 	LeftOut string
 	// ExportProblem says why the last export is incomplete, "" when it is not.
 	ExportProblem string
+	// IncludedAgain names wiki pages the last export left out that are no longer
+	// excluded, "" for none. It is also one of the warnings.
+	IncludedAgain string
 }
 
 func (r *Report) Verdict() string {
@@ -195,6 +198,10 @@ func Run(client *gitlab.Client, cfg *config.Config) (*Report, error) {
 	if problem := state.ExportProblem(cfg.ProjectDir); problem != "" {
 		report.ExportProblem = strings.ReplaceAll(problem, "\n", "; ")
 		report.fail("the last Trac export is incomplete, so what is missing was not compared; rerun the export, then migrate and validate again: %s", report.ExportProblem)
+	}
+
+	if report.IncludedAgain = importer.IncludedAgainText(cfg); report.IncludedAgain != "" {
+		report.warn("%s, then migrate and validate again", report.IncludedAgain)
 	}
 
 	tickets, err := loadTickets(cfg)

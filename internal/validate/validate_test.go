@@ -302,6 +302,12 @@ func TestRunIncompleteExport(t *testing.T) {
 		{name: "no record", verdict: "PASS"},
 		{name: "completed", record: &state.Export{Status: state.StatusCompleted}, verdict: "PASS"},
 		{
+			name:    "left out a wiki page that is included again",
+			record:  &state.Export{Status: state.StatusCompleted, WikiExcluded: []state.ExcludedPage{{Name: "Guide", Author: "trac"}}},
+			verdict: "PASS WITH WARNINGS",
+			want:    "no longer excluded (1): Guide.",
+		},
+		{
 			name:    "failed",
 			record:  &state.Export{Status: state.StatusFailed, Error: "export tickets: 1 not exported: ticket #9\nexport wiki: boom"},
 			verdict: "FAIL",
