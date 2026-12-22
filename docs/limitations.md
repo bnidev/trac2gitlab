@@ -136,6 +136,12 @@ show up before the import, and one that a new mapping resolves is gone.
   punctuation or markup that follows it. Exports of older versions changed such
   URLs and addresses, for example to `http://example.org/x<u>y</u>z` or
   `a<u>b</u>c@example.org`. Run the export again, then the import.
+- A definition list (` term:: text`) becomes a GitLab description list, which
+  needs GitLab 17.7 or newer. As in Trac, the line must start with a space, and
+  `::` must be followed by a space or the end of the line. Other text with `::`,
+  such as `std::vector`, stays as it is. Unlike in Trac, a term can contain `::`
+  itself: ` Foo::bar:: text`. Exports of older versions split every line with
+  `::`. Run the export again, then the import.
 - Other macros with arguments, such as `[[TitleIndex(Parent/)]]`, are kept as
   they are. A macro without them, such as `[[TitleIndex]]`, becomes a page link.
   Trac's built-in macros of that kind get a warning; one from a plugin cannot be
