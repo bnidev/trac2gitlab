@@ -197,6 +197,7 @@ awk '
 ```
 
 Then copy `hg-changesets.json` to `mappings/` in the project directory. The
+export creates this folder. Before the first export, create it yourself. The
 hashes are only right as long as nobody rewrites the converted commits.
 
 ## Labels

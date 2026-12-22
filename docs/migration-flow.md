@@ -31,6 +31,10 @@ projects/<name>/
 └── work/
 ```
 
+A new project only has `migration.yaml`. The other files and folders
+appear when a step needs them. The export creates `mappings/`, so you can copy
+the [changeset mapping](configuration.md#changeset-mapping) there.
+
 ## Phases
 
 `migrate` runs these phases in order, skipping disabled ones:

@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"log/slog"
+	"os"
 	"path/filepath"
 	"sync"
 	"time"
@@ -88,6 +89,23 @@ func (p *Progress) track(cfg *config.Config, name string) (stop func() (done, to
 // failed or had failed objects. Details are in state/migration.yaml.
 var ErrPhaseFailures = errors.New("migration completed with errors; see state/migration.yaml")
 
+// makeMappingDir creates the folder of the changeset mapping, so the user can
+// copy the file there after the export. It creates one folder in the project and
+// nothing outside it. Errors are ignored: the export does not need the folder,
+// and the wizard says when it is missing.
+func makeMappingDir(cfg *config.Config) {
+	rel, err := filepath.Rel(cfg.ProjectDir, filepath.Dir(cfg.References.ChangesetsFile))
+	if err != nil || !cfg.References.Enabled {
+		return
+	}
+	root, err := os.OpenRoot(cfg.ProjectDir) // also refuses links that lead outside
+	if err != nil {
+		return
+	}
+	defer func() { _ = root.Close() }()
+	_ = root.Mkdir(rel, 0o755)
+}
+
 // Export runs the read-only Trac export into the configured export dir.
 // A failed step or object does not stop the rest, but the export then returns
 // an error and is recorded as incomplete in state/export.yaml.
@@ -110,6 +128,7 @@ func Export(cfg *config.Config, progress *Progress) error {
 	if err := state.SaveExport(cfg.ProjectDir, state.Export{Status: state.StatusRunning, StartedAt: start}); err != nil {
 		return err
 	}
+	makeMappingDir(cfg)
 	steps := []struct {
 		name    string
 		enabled bool

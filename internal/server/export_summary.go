@@ -42,6 +42,13 @@ func (s *Server) handleExportSummary(w http.ResponseWriter, r *http.Request) {
 		conversion = &summary
 	}
 	_, err = os.Stat(cfg.References.ChangesetsFile)
+	mapping := missingPath(&cfg, cfg.References.ChangesetsFile, err)
+	mappingDir := ""
+	if mapping != "" {
+		dir := filepath.Dir(cfg.References.ChangesetsFile)
+		_, err = os.Stat(dir)
+		mappingDir = missingPath(&cfg, dir, err)
+	}
 	writeJSON(w, map[string]any{
 		"conversion": conversion,
 		"changesets": map[string]any{
@@ -49,7 +56,9 @@ func (s *Server) handleExportSummary(w http.ResponseWriter, r *http.Request) {
 			"leftOut":  res.ChangesetsLeftOut,
 			"text":     importer.LeftOutText(&cfg, res.ChangesetsLeftOut),
 			// Where to put the mapping, "" when it is there or not used.
-			"missingFile": missingFile(&cfg, err),
+			"missingFile": mapping,
+			// Its folder, if the user has to create that first.
+			"missingDir": mappingDir,
 		},
 		"exists":       true,
 		"tickets":      res.Tickets,
@@ -60,10 +69,9 @@ func (s *Server) handleExportSummary(w http.ResponseWriter, r *http.Request) {
 	})
 }
 
-// missingFile returns the path of the changeset mapping, relative to the project
-// where possible, if statErr says that there is no such file.
-func missingFile(cfg *config.Config, statErr error) string {
-	path := cfg.References.ChangesetsFile
+// missingPath returns path, relative to the project where possible, if statErr
+// says that it does not exist and the mapping would be used.
+func missingPath(cfg *config.Config, path string, statErr error) string {
 	if !cfg.References.Enabled || !os.IsNotExist(statErr) {
 		return ""
 	}
