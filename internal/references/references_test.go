@@ -28,6 +28,32 @@ func TestTicketRewrite(t *testing.T) {
 	}
 }
 
+// In Trac, a reference with a prefix is a link to another Trac, never to this one.
+func TestPrefixedReferencesStay(t *testing.T) {
+	r := testRefs()
+	r.wiki["area:wiki:page"] = "area"
+	for _, in := range []string{
+		"trac:ticket:1", "[trac:ticket:1 x]", "trac:comment:2:ticket:1", "trac:ticket:1#comment:2",
+		"trac:wiki:local-dev-setup", "[trac:wiki:local-dev-setup x]", `trac:wiki:"My Page"`, "genshi:wiki:local-dev-setup.",
+		"trac:changeset:abc1234", "[trac:changeset:abc1234 x]", "!trac:wiki:local-dev-setup", "see:changeset:abc1234",
+	} {
+		if got := r.Rewrite(in); got != in {
+			t.Errorf("Rewrite(%q) = %q, want it unchanged", in, got)
+		}
+	}
+	const wikis = "https://gitlab.example.com/group/project/-/wikis/"
+	for in, want := range map[string]string{
+		"see: wiki:local-dev-setup": "see: [local-dev-setup](" + wikis + "local-dev-setup)",
+		"wiki:Area:wiki:Page":       "[Area:wiki:Page](" + wikis + "area)",
+		"[a](Area:wiki:Page.md)":    "[a](" + wikis + "area)",
+		"trac:ticket:1,ticket:1":    "trac:ticket:1,#3",
+	} {
+		if got := r.Rewrite(in); got != want {
+			t.Errorf("Rewrite(%q) = %q, want %q", in, got, want)
+		}
+	}
+}
+
 // The wizard writes no ticket mapping: exported tickets keep their number.
 func TestTicketReferences(t *testing.T) {
 	r, err := Load(Options{Enabled: true, Tickets: []int64{2, 3}, BaseURL: "https://gl", ProjectPath: "g/p"})

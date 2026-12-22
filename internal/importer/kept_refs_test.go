@@ -93,6 +93,7 @@ func TestKeptReferencesInText(t *testing.T) {
 		noPage   = " kept: no imported wiki page with that name"
 		several  = " kept: it names several tickets, and only single tickets become links"
 		notPlain = " kept: it is not a plain ticket number"
+		prefix   = " kept: it has a prefix, like a link to another Trac (InterTrac)"
 	)
 	for name, tc := range map[string]struct {
 		in   string
@@ -149,7 +150,16 @@ func TestKeptReferencesInText(t *testing.T) {
 		"url links":            {in: "[[http://example.org|a]] [[mailto:a@b.c|a]]"},
 		"unknown ticket link":  {in: "[[ticket:9|a]]", want: []string{"ticket:9" + noTicket}},
 		"unknown scheme":       {in: "[[Ns:Gone|a]]", want: []string{"Ns:Gone" + noPage}},
-		"unknown scheme once":  {in: "[[trac:ticket:9|a]]", want: []string{"trac:ticket:9" + noPage}},
+		"unknown scheme once":  {in: "[[trac:ticket:9|a]]", want: []string{"trac:ticket:9" + prefix}},
+		"other Trac":           {in: "(trac:ticket:5), Trac:ticket:9. **trac:ticket:5**", want: []string{"Trac:ticket:9" + prefix, "trac:ticket:5" + prefix}},
+		"other Trac links":     {in: "[trac:ticket:5 a] [[trac:ticket:5|b]] trac:ticket:5", want: []string{"trac:ticket:5" + prefix}},
+		"other Trac suffixes":  {in: "x:ticket:5-7 x:ticket:5#comment:2, x:ticket:5:a.png", want: []string{"x:ticket:5#comment:2" + prefix, "x:ticket:5-7" + prefix, "x:ticket:5:a.png" + prefix}},
+		"other Trac then own":  {in: "trac:ticket:5,ticket:9", want: []string{"ticket:9" + noTicket, "trac:ticket:5" + prefix}},
+		"other Trac comment":   {in: "trac:comment:1:ticket:5 comment:1:ticket:5", want: []string{"trac:comment:1:ticket:5" + prefix}},
+		"other Trac page":      {in: `trac:wiki:Page. [trac:wiki:Gone a] trac:wiki:"A B"`, want: []string{`trac:wiki:"A B"` + prefix, "trac:wiki:Gone" + prefix, "trac:wiki:Page" + prefix}},
+		"other Trac changeset": {in: "trac:changeset:abcdef12 [genshi:changeset:123456789 a]", want: []string{"genshi:changeset:123456789" + prefix, "trac:changeset:abcdef12" + prefix}},
+		"word before a colon":  {in: "see:ticket:5 see: ticket:9", want: []string{"see:ticket:5" + prefix, "ticket:9" + noTicket}},
+		"escaped other Trac":   {in: "!trac:ticket:9 !trac:wiki:Gone ![trac:ticket:9 a] `trac:ticket:9` http://h/trac:ticket:9"},
 		"older export":         {in: "[a](source:trunk/x.md)", want: []string{"source:trunk/x kept: " + utils.NoLinkForm}},
 	} {
 		t.Run(name, func(t *testing.T) {

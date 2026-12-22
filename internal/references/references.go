@@ -181,6 +181,16 @@ const TicketSuffix = `[#?]\pL(?:[\pL\pN_:/?&=%+.#@-]*[\pL\pN_/=])?`
 // They stay as text: a range can be long, and tickets in it can be missing.
 const TicketList = `(?:[-,]\d+)+`
 
+// Prefixed matches a reference with a prefix, such as trac:ticket:1 or
+// genshi:wiki:Page. In Trac it is a link to another Trac (InterTrac), or plain
+// text if the prefix is unknown, but never a link to this one.
+const Prefixed = `(?i:\b[a-z][\w.+-]*:(?:` +
+	`(?:comment:\w+:)?ticket:#?\d+(?:` + TicketList + `)?(?:` + TicketSuffix + `|(?:\w|:\S)[^\s\])|]*)?` +
+	`|(?:changeset|wiki):(?:"[^"\n]+"|'[^'\n]+'|[^\s\])|<>]*[\pL\pN/=])))`
+
+// NoPrefix is why a Prefixed reference stays as it is.
+const NoPrefix = "it has a prefix, like a link to another Trac (InterTrac)"
+
 var (
 	// Link targets, URLs, macros the export kept and escaped tickets are never
 	// rewritten.
@@ -212,6 +222,10 @@ var (
 	// [Label](<Page Name.md#section>). The target is the first or second group.
 	wikiExportedRe = regexp.MustCompile(`\[[^\[\]\n]*\]\((?:<([^<>\n]+?)\.md(?:#[^<>\n]*)?>|([^)<>\n]+)\.md)\)`)
 	schemeRe       = regexp.MustCompile(`^[\w.+-]+:`)
+	// Link targets and wiki:Area:wiki:Page, a page of this Trac, match without a
+	// group.
+	prefixedRe     = regexp.MustCompile(`\]\([^)\n]*\)|(?i:\bwiki:\S+)|(` + Prefixed + `)`)
+	prefixedKeptRe = regexp.MustCompile("\x00P(\\d+)\x00")
 	// The export writes a quoted page name as [Label](<Page Name.md#section>).
 	wikiAngleLinkRe = regexp.MustCompile(`\]\(<([^<>\n]+?)\.md(?:#([^<>\n]*))?>\)`)
 	// [wiki:"Page Name" Label] or wiki:"Page Name".
@@ -292,7 +306,24 @@ func (r *Refs) rewriteTickets(text string, links bool) string {
 	return restore(text)
 }
 
+// rewriteText rewrites changeset and wiki references. rewriteTickets leaves out
+// those with a prefix on its own.
 func (r *Refs) rewriteText(text string) string {
+	var prefixed []string
+	text = prefixedRe.ReplaceAllStringFunc(text, func(m string) string {
+		if prefixedRe.FindStringSubmatch(m)[1] == "" {
+			return m
+		}
+		prefixed = append(prefixed, m)
+		return fmt.Sprintf("\x00P%d\x00", len(prefixed)-1)
+	})
+	return prefixedKeptRe.ReplaceAllStringFunc(r.rewriteLocal(text), func(m string) string {
+		i, _ := strconv.Atoi(prefixedKeptRe.FindStringSubmatch(m)[1])
+		return prefixed[i]
+	})
+}
+
+func (r *Refs) rewriteLocal(text string) string {
 	// Protect generated links so later patterns cannot rewrite them again.
 	var links []string
 	protect := func(link string) string {

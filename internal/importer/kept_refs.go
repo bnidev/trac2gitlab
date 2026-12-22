@@ -149,6 +149,7 @@ var reKeptRef = regexp.MustCompile(`\[\[[\w/+.-]+\??\(.*?\)\]\]|\]\([^)\n]*\)|ht
 	`|(!?\b(?:comment:\w+:)?ticket:#?\d+(?:\w|:\S)[^\s\])|]*)` +
 	`|(!?\b(?:comment:\w+:)?ticket:#?\d+(?:` + references.TicketSuffix + `)?|\B#\d+#comment:\d+)` +
 	`|(!?\bwiki:[^\s\])|]+)` +
+	`|(!?` + references.Prefixed + `)` +
 	`|\[((?:comment:\w+:)?ticket:#?\d+[#?][^\s\[\]]*))`)
 
 // keptReferences returns a message for each ticket, changeset and wiki reference
@@ -165,6 +166,7 @@ func keptReferences(text string, tracLinks bool) []string {
 		"it is not a plain ticket number",
 		"not in the ticket mapping",
 		noWikiPage,
+		references.NoPrefix,
 		"not in the ticket mapping",
 	}
 	utils.OutsideEscapes(text, func(text string) string {
