@@ -82,6 +82,24 @@ func TestRewriteTitle(t *testing.T) {
 	}
 }
 
+func TestRewriteLeavesAttachmentsOfAPage(t *testing.T) {
+	r, err := Load(Options{Enabled: true, WikiPages: []string{"Page"}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	for in, want := range map[string]string{
+		"attachment:a.png:wiki:Page":        "attachment:a.png:wiki:Page",
+		`attachment:"a b.png:wiki:Page"`:    `attachment:"a b.png:wiki:Page"`,
+		`attachment:"a b.png":wiki:Page`:    `attachment:"a b.png":wiki:Page`,
+		"attachment:a.png and wiki:Page":    "attachment:a.png and [Page](Page)",
+		`attachment:"a b.png" on wiki:Page`: `attachment:"a b.png" on [Page](Page)`,
+	} {
+		if got := r.Rewrite(in); got != want {
+			t.Errorf("Rewrite(%q) = %q, want %q", in, got, want)
+		}
+	}
+}
+
 func TestTicketMappingFileWins(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "tickets.json")
 	if err := os.WriteFile(path, []byte(`{"tickets":{"1":3,"3":5}}`), 0644); err != nil {

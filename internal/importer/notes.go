@@ -24,8 +24,9 @@ import (
 const noteFooterMark = "\n\n---\n_Originally by "
 
 type ticketWithComments struct {
-	ID       int64                 `json:"ID"`
-	Comments []trac.ChangeLogEntry `json:"Comments"`
+	ID          int64                 `json:"ID"`
+	Comments    []trac.ChangeLogEntry `json:"Comments"`
+	Attachments []trac.Attachment     `json:"Attachments"`
 }
 
 type noteRecord struct {
@@ -86,6 +87,11 @@ func ImportNotes(client *gitlab.Client, cfg *config.Config) (Result, error) {
 		existing[record.Key] = record.NoteID
 	}
 
+	uploads, err := loadTicketUploads(client, cfg, project.ID, target)
+	if err != nil {
+		return result, err
+	}
+
 	// Ask GitLab for notes only where an issue has some: on a first run none do.
 	issues, err := client.ListProjectIssues(project.ID)
 	if err != nil {
@@ -124,7 +130,8 @@ func ImportNotes(client *gitlab.Client, cfg *config.Config) (Result, error) {
 
 	done := 0
 	for _, ticket := range parsed {
-		stored := storedNotes{client: client, projectID: project.ID, issueIID: ticket.ID, loaded: !hasNotes[ticket.ID]}
+		attachmentURL := ticketAttachmentURL(ticket.ID, uploads.index)
+		stored := storedNotes{client: client, projectID: project.ID, issueIID: ticket.ID, loaded: !hasNotes[ticket.ID], attachmentURL: attachmentURL}
 		for i, comment := range ticket.Comments {
 			if comment.Time.IsZero() {
 				continue
@@ -136,9 +143,16 @@ func ImportNotes(client *gitlab.Client, cfg *config.Config) (Result, error) {
 			cfg.ReportProgress(done, result.Total)
 			done++
 
+			if cfg.ImportOptions.ImportAttachments && !cfg.DryRun {
+				if err := uploads.uploadReferenced(ticket.ID, ticket.Attachments, body); err != nil {
+					result.fail(err)
+					return result, err
+				}
+			}
+
 			key := noteKey(ticket.ID, comment.Time, comment.Author, body)
 			if noteID, ok := existing[key]; ok {
-				if err := stored.rewriteTickets(refs, noteID, body, cfg.DryRun); err != nil {
+				if err := stored.rewriteRefs(refs, noteID, body, cfg.DryRun); err != nil {
 					result.fail(err)
 					slog.Error("Failed to update note", "ticket", ticket.ID, "index", i, "errorMsg", err)
 					continue
@@ -152,7 +166,8 @@ func ImportNotes(client *gitlab.Client, cfg *config.Config) (Result, error) {
 				continue
 			}
 
-			body = escapeQuickActions(refs.Rewrite(body))
+			exported := body
+			body, _ = ticketText(refs, body, attachmentURL)
 			authorID := ResolveAuthor(users, resolver, comment.Author)
 			plain := body
 			footer := fmt.Sprintf(noteFooterMark+"%s at %s_", comment.Author, comment.Time.Format(time.RFC3339))
@@ -200,6 +215,10 @@ func ImportNotes(client *gitlab.Client, cfg *config.Config) (Result, error) {
 					continue
 				}
 				noteID = note.ID
+			} else if err := stored.rewriteRefs(refs, noteID, exported, false); err != nil {
+				result.fail(err)
+				slog.Error("Failed to update note", "ticket", ticket.ID, "index", i, "errorMsg", err)
+				continue
 			}
 
 			noteMap.Notes = append(noteMap.Notes, noteRecord{
@@ -243,6 +262,8 @@ type storedNotes struct {
 	issueIID  int64
 	loaded    bool
 	notes     []*gitlab.Note
+	// attachmentURL finds the uploaded attachments of the issue's ticket.
+	attachmentURL func(name string) (string, bool)
 }
 
 func (s *storedNotes) load() error {
@@ -257,17 +278,18 @@ func (s *storedNotes) load() error {
 	return nil
 }
 
-// rewriteTickets rewrites the ticket references of an imported comment that an
-// older version left as text. body is the comment as exported. A note whose
+// rewriteRefs rewrites the ticket and attachment references of an imported
+// comment that are still text in GitLab: an older version left them, or the
+// attachment was not uploaded. body is the comment as exported. A note whose
 // text is not the imported one was edited in GitLab and stays as it is.
-func (s *storedNotes) rewriteTickets(refs *references.Refs, noteID int64, body string, dryRun bool) error {
-	if refs.RewriteTickets(body) == body {
+func (s *storedNotes) rewriteRefs(refs *references.Refs, noteID int64, body string, dryRun bool) error {
+	want, _ := ticketText(refs, body, s.attachmentURL)
+	if want == escapeQuickActions(refs.Rewrite(body)) && refs.RewriteTickets(body) == body {
 		return nil
 	}
 	if err := s.load(); err != nil {
 		return err
 	}
-	want := escapeQuickActions(refs.Rewrite(body))
 	for _, note := range s.notes {
 		if note.ID != noteID {
 			continue
@@ -276,12 +298,12 @@ func (s *storedNotes) rewriteTickets(refs *references.Refs, noteID int64, body s
 		if found {
 			footer = noteFooterMark + footer
 		}
-		updated := refs.RewriteTickets(text)
+		updated, _ := resolveAttachmentRefs(refs.RewriteTickets(text), s.attachmentURL)
 		if updated == text || !sameNoteText(updated, want) {
 			return nil
 		}
 		if dryRun {
-			slog.Info("dry-run: would update ticket references in note", "ticket", s.issueIID, "note", noteID)
+			slog.Info("dry-run: would update references in note", "ticket", s.issueIID, "note", noteID)
 			return nil
 		}
 		return s.client.UpdateIssueNote(s.projectID, s.issueIID, noteID, updated+footer)
@@ -289,7 +311,8 @@ func (s *storedNotes) rewriteTickets(refs *references.Refs, noteID int64, body s
 	return nil
 }
 
-// find returns the ID of a note with that time and one of the texts, or 0.
+// find returns the ID of a note with that time and one of the texts, or 0. Its
+// attachment references may still be text.
 func (s *storedNotes) find(at time.Time, bodies ...string) (int64, error) {
 	if err := s.load(); err != nil {
 		return 0, err
@@ -298,13 +321,20 @@ func (s *storedNotes) find(at time.Time, bodies ...string) (int64, error) {
 		if note.System || note.CreatedAt == nil || note.CreatedAt.Sub(at).Abs() >= time.Second {
 			continue
 		}
+		text, _ := resolveAttachmentRefs(note.Body, s.attachmentURL)
 		for _, body := range bodies {
-			if sameNoteText(note.Body, body) {
+			if sameNoteText(text, body) {
 				return note.ID, nil
 			}
 		}
 	}
 	return 0, nil
+}
+
+// ticketText is the text of an exported description or comment as the import
+// writes it, with the attachment references it keeps.
+func ticketText(refs *references.Refs, text string, attachmentURL func(string) (string, bool)) (string, []string) {
+	return resolveAttachmentRefs(escapeQuickActions(refs.Rewrite(text)), attachmentURL)
 }
 
 func sameNoteText(a, b string) bool {

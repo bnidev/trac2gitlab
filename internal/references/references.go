@@ -185,8 +185,9 @@ var (
 	changesetMarker  = regexp.MustCompile("\x00C(\\d+)\x00")
 	wikiLabelRe      = regexp.MustCompile(`(?i)\[wiki:([^\s\]]+)\s+([^\]]+)\]`)
 	wikiBracketRe    = regexp.MustCompile(`(?i)\[wiki:([^\]]+)\]`)
-	// Link targets, URLs and macros match without a group and stay as they are.
-	wikiPrefixRe = regexp.MustCompile(`(?i)\]\([^)\n]*\)|https?://[^\s<>"]+|\[\[[^\]\n]*\]\]|!wiki:\S+|\bwiki:([^\s\]|<>]+)`)
+	// Link targets, URLs, macros and attachment:file:wiki:Page, a file of that
+	// page, match without a group and stay as they are.
+	wikiPrefixRe = regexp.MustCompile(`(?i)\]\([^)\n]*\)|https?://[^\s<>"]+|\[\[[^\]\n]*\]\]|!wiki:\S+|\battachment:(?:"[^"\n]*"?:|[^\s"]*?:)?wiki:[^\s\]]+|\bwiki:([^\s\]|<>]+)`)
 	wikiMdLinkRe = regexp.MustCompile(`\[([^\]]+)\]\(([^)]+)\.md\)`)
 	// Older exports broke [[wiki:Page|My label]] into [[label](Page|My.md)].
 	wikiOldDoubleRe = regexp.MustCompile(`\[\[([^\[\]\n]*)\]\(([^)\n]+)\.md\)\]`)

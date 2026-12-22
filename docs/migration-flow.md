@@ -37,8 +37,9 @@ projects/<name>/
 1. milestones
 2. issues (title, description, state, created/closed time, labels, milestone,
    owner in the text or as assignee)
-3. notes (comments with original timestamps)
-4. attachments (upload and link from issue descriptions)
+3. notes (comments with original timestamps; uploads the attachments they refer to,
+   so the links are there from the start)
+4. attachments (upload the rest and link them from issue descriptions)
 5. wiki (latest page version; attachments; footer with original author/date)
 
 `migrate` defaults to `--dry-run`. Pass `--execute` to write.

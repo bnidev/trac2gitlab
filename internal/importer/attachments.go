@@ -2,6 +2,7 @@ package importer
 
 import (
 	"encoding/json"
+	"errors"
 	"fmt"
 	"log/slog"
 	"os"
@@ -17,12 +18,24 @@ import (
 	"github.com/bnidev/trac2gitlab/pkg/trac"
 )
 
-var (
-	// attachment:"file" — a link to an attachment.
-	reAttachmentRef = regexp.MustCompile(`attachment:"([^"]+)"`)
-	// [[Image(file)]] / [[Image(file, width)]] — an inline image.
-	reImageMacro = regexp.MustCompile(`\[\[Image\(\s*([^,)]+?)\s*(?:,[^)]*)?\)\]\]`)
-)
+// reAttachmentRef finds Trac's attachment references in Markdown text, with an
+// optional ! that escapes them. Links, URLs and other macros match without a
+// group, so nothing inside them is taken for a reference.
+var reAttachmentRef = regexp.MustCompile(
+	// [[Image(file)]] or [[Image(file, width)]]: the macro and its file.
+	`!?(\[\[Image\(\s*([^,)]+?)\s*(?:,[^)]*)?\)\]\])` +
+		// [[attachment:file|label]], which the export writes as
+		// [label](attachment:file.md): the label and the reference.
+		`|!?\[([^\[\]\n]+)\]\(((?:raw-)?attachment:(?:` + quotedFile + `|[^)\n]+?))\.md\)` +
+		`|\[[^\[\]\n]*\]\([^)\n]*\)|https?://\S+|\[\[[\w/+.-]+\??\(.*?\)\]\]` +
+		// [attachment:file label]: the reference and the label.
+		`|!?\[((?:raw-)?attachment:(?:` + quotedFile + `|[^\s\]"]+))(?:[ \t]+([^\[\]\n]*))?\]` +
+		// attachment:file. As in Trac, the name ends at a space and does not
+		// include punctuation after it.
+		`|!?\b((?:raw-)?attachment:(?:` + quotedFile + `|[^\s|<>"\x01]*[\p{L}\p{N}=/]))`)
+
+// quotedFile is "file", or "file":ticket:3 for a file of another object.
+const quotedFile = `"[^"\n]+"(?::\w+:[^\s\])|"<>]*[\p{L}\p{N}])?`
 
 type ticketWithAttachments struct {
 	ID          int64             `json:"ID"`
@@ -55,14 +68,10 @@ func ImportAttachments(client *gitlab.Client, cfg *config.Config) (Result, error
 		return result, err
 	}
 
-	mappingPath := filepath.Join(cfg.ExportOptions.ExportDir, "trac-attachments.json")
-	mapping, err := loadAttachmentMapping(mappingPath)
+	uploads, err := loadTicketUploads(client, cfg, project.ID, TargetKey(project))
 	if err != nil {
 		return result, err
 	}
-	target := TargetKey(project)
-	mapping.forTarget(target)
-	index := mapping.index()
 
 	tickets, err := utils.ReadFilesFromDir(filepath.Join(cfg.ExportOptions.ExportDir, "tickets"), ".json", os.Stderr)
 	if err != nil {
@@ -84,8 +93,7 @@ func ImportAttachments(client *gitlab.Client, cfg *config.Config) (Result, error
 		for _, attachment := range ticket.Attachments {
 			cfg.ReportProgress(done, result.Total)
 			done++
-			key := attachmentKey(ticket.ID, attachment.Filename)
-			if _, ok := index[key]; ok {
+			if _, ok := uploads.index[attachmentKey(ticket.ID, attachment.Filename)]; ok {
 				result.Completed++
 				continue
 			}
@@ -95,39 +103,13 @@ func ImportAttachments(client *gitlab.Client, cfg *config.Config) (Result, error
 				continue
 			}
 
-			filename := filepath.Base(attachment.Filename)
-			path := filepath.Join(cfg.ExportOptions.ExportDir, "tickets", "attachments", fmt.Sprintf("%d", ticket.ID), filename)
-			file, err := os.Open(path)
-			if err != nil {
+			if err := uploads.upload(ticket.ID, attachment.Filename); err != nil {
 				result.fail(err)
+				if errors.Is(err, errSaveUpload) {
+					return result, err
+				}
 				slog.Error("Skipping attachment", "ticket", ticket.ID, "filename", attachment.Filename, "errorMsg", err)
 				continue
-			}
-			uploaded, err := client.UploadProjectMarkdown(project.ID, file, filename)
-			closeErr := file.Close()
-			if err != nil {
-				result.fail(err)
-				slog.Error("Failed to upload attachment", "ticket", ticket.ID, "filename", attachment.Filename, "errorMsg", err)
-				continue
-			}
-			if closeErr != nil {
-				result.fail(closeErr)
-				slog.Error("Failed to close attachment", "ticket", ticket.ID, "filename", attachment.Filename, "errorMsg", closeErr)
-				continue
-			}
-
-			record := attachmentRecord{
-				TicketID: ticket.ID,
-				Filename: attachment.Filename,
-				URL:      uploaded.URL,
-				Markdown: uploaded.Markdown,
-				Target:   target,
-			}
-			mapping.Attachments = append(mapping.Attachments, record)
-			index[key] = record
-			if err := saveAttachmentMapping(mappingPath, mapping); err != nil {
-				result.fail(err)
-				return result, err
 			}
 			result.Completed++
 		}
@@ -146,7 +128,7 @@ func ImportAttachments(client *gitlab.Client, cfg *config.Config) (Result, error
 			slog.Error("Skipping attachment links", "ticket", ticket.ID, "errorMsg", err)
 			continue
 		}
-		description := linkAttachments(issue.Description, ticket, index)
+		description := linkAttachments(issue.Description, ticket, uploads.index)
 		if description == issue.Description {
 			continue
 		}
@@ -170,6 +152,88 @@ func ImportAttachments(client *gitlab.Client, cfg *config.Config) (Result, error
 	return result, nil
 }
 
+// ticketUploads are the ticket attachments uploaded to the target project.
+type ticketUploads struct {
+	client      *gitlab.Client
+	projectID   int64
+	target      string
+	dir         string // the exported attachments, by ticket
+	mappingPath string
+	mapping     *attachmentMapping
+	index       map[string]attachmentRecord
+}
+
+// errSaveUpload stops a run: an upload that is not recorded is done again.
+var errSaveUpload = errors.New("record upload")
+
+func loadTicketUploads(client *gitlab.Client, cfg *config.Config, projectID int64, target string) (*ticketUploads, error) {
+	u := &ticketUploads{
+		client:      client,
+		projectID:   projectID,
+		target:      target,
+		dir:         filepath.Join(cfg.ExportOptions.ExportDir, "tickets", "attachments"),
+		mappingPath: filepath.Join(cfg.ExportOptions.ExportDir, "trac-attachments.json"),
+	}
+	var err error
+	if u.mapping, err = loadAttachmentMapping(u.mappingPath); err != nil {
+		return nil, err
+	}
+	u.mapping.forTarget(u.target)
+	u.index = u.mapping.index()
+	return u, nil
+}
+
+// upload uploads one attachment and records it at once, so no run repeats it.
+func (u *ticketUploads) upload(ticketID int64, name string) error {
+	filename := filepath.Base(name)
+	file, err := os.Open(filepath.Join(u.dir, fmt.Sprintf("%d", ticketID), filename))
+	if err != nil {
+		return err
+	}
+	uploaded, err := u.client.UploadProjectMarkdown(u.projectID, file, filename)
+	if closeErr := file.Close(); err == nil {
+		err = closeErr
+	}
+	if err != nil {
+		return fmt.Errorf("upload attachment %q of ticket %d: %w", name, ticketID, err)
+	}
+	record := attachmentRecord{
+		TicketID: ticketID,
+		Filename: name,
+		URL:      uploaded.URL,
+		Markdown: uploaded.Markdown,
+		Target:   u.target,
+	}
+	u.mapping.Attachments = append(u.mapping.Attachments, record)
+	u.index[attachmentKey(ticketID, name)] = record
+	if err := saveAttachmentMapping(u.mappingPath, u.mapping); err != nil {
+		return fmt.Errorf("%w: %w", errSaveUpload, err)
+	}
+	return nil
+}
+
+// uploadReferenced uploads the attachments that text refers to and that are not
+// uploaded yet, so a comment can link them from the start. A failed upload is
+// only logged: the attachments phase tries it again and reports it.
+func (u *ticketUploads) uploadReferenced(ticketID int64, attachments []trac.Attachment, text string) error {
+	var fatal error
+	resolveAttachmentRefs(text, func(name string) (string, bool) {
+		name = ownFile(name, "ticket", fmt.Sprintf("%d", ticketID))
+		_, done := u.index[attachmentKey(ticketID, name)]
+		exported := slices.ContainsFunc(attachments, func(a trac.Attachment) bool { return a.Filename == name })
+		if fatal != nil || done || !exported {
+			return "", false
+		}
+		if err := u.upload(ticketID, name); errors.Is(err, errSaveUpload) {
+			fatal = err
+		} else if err != nil {
+			slog.Warn("Attachment not linked in a comment yet", "ticket", ticketID, "filename", name, "errorMsg", err)
+		}
+		return "", false
+	})
+	return fatal
+}
+
 func attachmentKey(ticketID int64, filename string) string {
 	return fmt.Sprintf("%d|%s", ticketID, filename)
 }
@@ -178,9 +242,10 @@ const attachmentsHeading = "\n\n## Attachments\n\n"
 
 // linkAttachments links the ticket's uploaded attachments in its description:
 // where the text refers to them, and otherwise in a section at the end. What is
-// already linked stays as it is, so a rerun changes nothing.
+// already linked stays as it is, so a rerun changes nothing. A file that is
+// only named in code is not linked there, so the section lists it.
 func linkAttachments(description string, ticket ticketWithAttachments, index map[string]attachmentRecord) string {
-	skip := referencedAttachments(description)
+	skip := make(map[string]bool)
 	description, _ = resolveAttachmentRefs(description, ticketAttachmentURL(ticket.ID, index))
 	for _, attachment := range ticket.Attachments {
 		if url := index[attachmentKey(ticket.ID, attachment.Filename)].URL; url != "" && strings.Contains(description, url) {
@@ -212,30 +277,40 @@ func (m *attachmentMapping) index() map[string]attachmentRecord {
 	return index
 }
 
-// resolveAttachmentRefs rewrites Trac's inline attachment references
-// (attachment:"file" and [[Image(file, width)]]) to markdown. url returns the
-// uploaded URL of an attachment by its name. References without an upload are
-// left unchanged and returned, so the caller can report them.
+// resolveAttachmentRefs rewrites Trac's attachment references (attachment:file,
+// with or without quotes or a label, and [[Image(file, width)]]) to Markdown.
+// Code stays as it is. url returns the uploaded URL of an attachment by its name.
+// References without an upload are left unchanged and returned, so the caller can
+// report them.
 func resolveAttachmentRefs(text string, url func(name string) (string, bool)) (string, []string) {
-	if text == "" || (!strings.Contains(text, "attachment:") && !strings.Contains(text, "[[Image(")) {
+	if !strings.Contains(text, "attachment:") && !strings.Contains(text, "[[Image(") {
 		return text, nil
 	}
 	var kept []string
-	text = reAttachmentRef.ReplaceAllStringFunc(text, func(m string) string {
-		name := reAttachmentRef.FindStringSubmatch(m)[1]
-		if u, ok := url(name); ok {
-			return "[" + name + "](" + u + ")"
-		}
-		kept = append(kept, m)
-		return m
-	})
-	text = reImageMacro.ReplaceAllStringFunc(text, func(m string) string {
-		name := reImageMacro.FindStringSubmatch(m)[1]
-		if u, ok := url(name); ok {
-			return "![" + name + "](" + u + ")"
-		}
-		kept = append(kept, m)
-		return m
+	text = utils.OutsideCode(text, func(text string) string {
+		return reAttachmentRef.ReplaceAllStringFunc(text, func(m string) string {
+			sub := reAttachmentRef.FindStringSubmatch(m)
+			image, name, label, ref := sub[1], sub[2], sub[3]+sub[6], sub[4]+sub[5]+sub[7]
+			if m[0] == '!' || image+ref == "" {
+				return m
+			}
+			if image == "" {
+				_, name, _ = strings.Cut(strings.ReplaceAll(ref, `"`, ""), "attachment:")
+			}
+			u, ok := url(name)
+			if !ok {
+				kept = append(kept, image+ref)
+				return m
+			}
+			if image != "" {
+				return "![" + name + "](" + u + ")"
+			}
+			// The export repeats the reference where [[attachment:file]] has no label.
+			if label = strings.TrimSpace(label); label == "" || sub[3] == ref {
+				label = name
+			}
+			return "[" + label + "](" + u + ")"
+		})
 	})
 	return text, kept
 }
@@ -243,23 +318,17 @@ func resolveAttachmentRefs(text string, url func(name string) (string, bool)) (s
 // ticketAttachmentURL looks up the uploaded attachments of one ticket.
 func ticketAttachmentURL(ticketID int64, index map[string]attachmentRecord) func(string) (string, bool) {
 	return func(name string) (string, bool) {
-		record, ok := index[attachmentKey(ticketID, name)]
+		record, ok := index[attachmentKey(ticketID, ownFile(name, "ticket", fmt.Sprintf("%d", ticketID)))]
 		return record.URL, ok && record.URL != ""
 	}
 }
 
-// referencedAttachments returns the attachment filenames referenced inline in a
-// description (attachment:"file" or [[Image(file, width)]]), so they are not
-// listed again in the attachments section.
-func referencedAttachments(description string) map[string]bool {
-	refs := make(map[string]bool)
-	for _, m := range reAttachmentRef.FindAllStringSubmatch(description, -1) {
-		refs[m[1]] = true
-	}
-	for _, m := range reImageMacro.FindAllStringSubmatch(description, -1) {
-		refs[strings.TrimSpace(m[1])] = true
-	}
-	return refs
+// ownFile removes the ticket or page from a reference that names the one it is
+// on: file:ticket:3, or ticket:3:file in an image. A reference to another one
+// keeps it, and so matches no attachment here.
+func ownFile(name, realm, id string) string {
+	id = realm + ":" + id
+	return strings.TrimPrefix(strings.TrimSuffix(name, ":"+id), id+":")
 }
 
 func attachmentSection(ticket ticketWithAttachments, index map[string]attachmentRecord, skip map[string]bool) string {

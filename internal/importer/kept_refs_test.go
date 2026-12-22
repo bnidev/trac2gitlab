@@ -14,9 +14,8 @@ import (
 )
 
 const (
-	noTicketFile  = " kept: it matches no uploaded attachment of this ticket"
-	noPageFile    = " kept: it matches no uploaded attachment of this page"
-	noCommentFile = " kept: attachment references in comments are not converted"
+	noTicketFile = " kept: it matches no uploaded attachment of this ticket"
+	noPageFile   = " kept: it matches no uploaded attachment of this page"
 )
 
 // keptFixture exports ticket 1 (attachment own.png, one comment) and the wiki
@@ -70,10 +69,10 @@ func keptMessages(t *testing.T, cfg *config.Config) []string {
 }
 
 func TestKeptReferencesNamesTheObject(t *testing.T) {
-	cfg := keptFixture(t, "[[Image(own.png)]] [[Image(other.png)]]", "[[Image(own.png)]]", "[[Image(shot.png)]] [[Image(own.png)]]")
+	cfg := keptFixture(t, "[[Image(own.png)]] [[Image(other.png)]]", "[[Image(own.png)]] attachment:shot.png", "[[Image(shot.png)]] [[Image(own.png)]]")
 	want := []trac.ConversionWarning{
 		{Ticket: 1, Field: trac.FieldDescription, Message: "[[Image(other.png)]]" + noTicketFile},
-		{Ticket: 1, Field: trac.FieldComment, Comment: "2", Message: "[[Image(own.png)]]" + noCommentFile},
+		{Ticket: 1, Field: trac.FieldComment, Comment: "2", Message: "attachment:shot.png" + noTicketFile},
 		{Page: "Page", Version: 3, Field: trac.FieldPage, Message: "[[Image(own.png)]]" + noPageFile},
 	}
 	got, err := KeptReferences(cfg)
@@ -104,8 +103,10 @@ func TestKeptReferencesInText(t *testing.T) {
 		"image in table":       {in: "||a||[[Image(x.png)]]||", want: []string{"[[Image(x.png)]]" + noTicketFile}},
 		"missing attachment":   {in: `see attachment:"x y.png".`, want: []string{`attachment:"x y.png"` + noTicketFile}},
 		"attachment elsewhere": {in: `attachment:"x.png":ticket:2`, want: []string{`attachment:"x.png":ticket:2` + noTicketFile}},
-		"unquoted attachment":  {in: "[attachment:own.png label]", want: []string{"attachment:own.png" + noTicketFile}},
-		"attachment link":      {in: "[[attachment:own.png]]", want: []string{"attachment:own.png" + noTicketFile}},
+		"unquoted attachment":  {in: "[attachment:own.png label] attachment:own.png."},
+		"attachment link":      {in: "[[attachment:own.png]] [[attachment:x.png|label]]", want: []string{"attachment:x.png" + noTicketFile}},
+		"other ticket's file":  {in: "attachment:own.png:ticket:9", want: []string{"attachment:own.png:ticket:9" + noTicketFile}},
+		"other page's file":    {in: "attachment:own.png:wiki:Page", want: []string{"attachment:own.png:wiki:Page" + noTicketFile}},
 		"inline code":          {in: "`[[Image(x.png)]]` {{{attachment:x.png}}}"},
 		"code block":           {in: "{{{\n[[Image(x.png)]]\nticket:9\n}}}"},
 		"escaped":              {in: "![[Image(x.png)]] !ticket:9"},
@@ -184,7 +185,7 @@ func TestKeptReferencesFollowConfigAndMappings(t *testing.T) {
 func TestLoadWarningsThroughImportAndRerun(t *testing.T) {
 	fake := &fakeTarget{milestoneState: "active"}
 	client, target := targetFixture(t, fake.mux())
-	cfg := keptFixture(t, "[[Image(own.png)]] [[Image(other.png)]]", "[[Image(own.png)]]", "")
+	cfg := keptFixture(t, "[[Image(own.png)]] [[Image(other.png)]]", "[[Image(own.png)]] [[Image(other.png)]]", "")
 	cfg.GitLab, cfg.ImportOptions.UsersFile = target.GitLab, target.ImportOptions.UsersFile
 	dir := cfg.ExportOptions.ExportDir
 	writeFixture(t, filepath.Join(dir, "tickets", "attachments", "1", "own.png"), "png")
@@ -227,7 +228,7 @@ func TestLoadWarningsThroughImportAndRerun(t *testing.T) {
 	if strings.Contains(description, "[[Image(own.png)]]") || !strings.Contains(description, "[[Image(other.png)]]") {
 		t.Errorf("description = %q", description)
 	}
-	if len(fake.notes) != 1 || !strings.Contains(fake.notes[0].Body, "[[Image(own.png)]]") {
+	if len(fake.notes) != 1 || !strings.HasPrefix(fake.notes[0].Body, "![own.png](/uploads/1/file) [[Image(other.png)]]") {
 		t.Errorf("notes = %+v", fake.notes)
 	}
 

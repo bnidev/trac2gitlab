@@ -58,8 +58,12 @@ func KeptReferences(cfg *config.Config) ([]trac.ConversionWarning, error) {
 		}
 	}
 	var warnings []trac.ConversionWarning
-	add := func(where trac.ConversionWarning, text, noAttachment string) {
-		for _, message := range keptReferences(refs, text, noAttachment, cfg.References.Enabled) {
+	add := func(where trac.ConversionWarning, text string, attachments []string, noAttachment string) {
+		messages := keptReferences(text, cfg.References.Enabled)
+		for _, ref := range attachments {
+			messages = append(messages, ref+" kept: "+noAttachment)
+		}
+		for _, message := range messages {
 			where.Message = message
 			if !reported[where] {
 				warnings = append(warnings, where)
@@ -86,8 +90,9 @@ func KeptReferences(cfg *config.Config) ([]trac.ConversionWarning, error) {
 				uploaded[attachmentKey(id, a.Filename)] = attachmentRecord{URL: "upload"}
 			}
 		}
-		text, _ := resolveAttachmentRefs(ticket.Attributes.Description, ticketAttachmentURL(id, uploaded))
-		add(trac.ConversionWarning{Ticket: id, Field: trac.FieldDescription}, text, "it matches no uploaded attachment of this ticket")
+		const noAttachment = "it matches no uploaded attachment of this ticket"
+		text, kept := ticketText(refs, ticket.Attributes.Description, ticketAttachmentURL(id, uploaded))
+		add(trac.ConversionWarning{Ticket: id, Field: trac.FieldDescription}, text, kept, noAttachment)
 
 		for _, comment := range ticket.Comments {
 			body, ok := CommentBody(comment)
@@ -98,7 +103,8 @@ func KeptReferences(cfg *config.Config) ([]trac.ConversionWarning, error) {
 			if comment.OldValue != nil {
 				where.Comment = trac.CommentNumber(*comment.OldValue)
 			}
-			add(where, body, "attachment references in comments are not converted")
+			text, kept := ticketText(refs, body, ticketAttachmentURL(id, uploaded))
+			add(where, text, kept, noAttachment)
 		}
 	}
 
@@ -121,45 +127,43 @@ func KeptReferences(cfg *config.Config) ([]trac.ConversionWarning, error) {
 		if err != nil {
 			return nil, fmt.Errorf("read wiki page %q: %w", name, err)
 		}
-		text, _ := resolveWikiAttachmentRefs(string(content), name, uploaded)
-		add(trac.ConversionWarning{Page: name, Version: page.Meta.Version, Field: trac.FieldPage}, text, "it matches no uploaded attachment of this page")
+		text, kept := resolveWikiAttachmentRefs(string(content), name, uploaded)
+		add(trac.ConversionWarning{Page: name, Version: page.Meta.Version, Field: trac.FieldPage}, refs.Rewrite(text), kept, "it matches no uploaded attachment of this page")
 	}
 	return exporter.SortWarnings(warnings), nil
 }
 
-// reKeptRef finds Trac references in imported text. Macros other than Image
-// (the export reports those), link targets and URLs match without a group, so
-// nothing inside them is taken for a reference. A leading ! escapes in Trac.
-var reKeptRef = regexp.MustCompile(`(!?\[\[Image\(.*?\)\]\])` +
-	`|\[\[[\w/+.-]+\??\(.*?\)\]\]|\]\([^)\n]*\)|https?://\S+` +
-	`|(!?\b(?:raw-)?attachment:(?:"[^"\n]+"[^\s\])|]*|[^\s\])|"]+))` +
+// reKeptRef finds Trac references in imported text. Macros (the export reports
+// those), attachment references (resolveAttachmentRefs reports those), link
+// targets and URLs match without a group, so nothing inside them is taken for a
+// reference. A leading ! escapes in Trac.
+var reKeptRef = regexp.MustCompile(`\[\[[\w/+.-]+\??\(.*?\)\]\]|\]\([^)\n]*\)|https?://\S+` +
+	`|\b(?:raw-)?attachment:(?:"[^"\n]+"[^\s\])|]*|[^\s\])|"]+)` +
 	`|(?i:(!?\bchangeset:"?[0-9a-f]+[^\s\])|]*)` +
 	`|(!?\b(?:comment:\w+:)?ticket:#?\d+)` +
 	`|(!?\bwiki:[^\s\])|]+))`)
 
-// keptReferences returns a message for each reference still in text, whose
-// attachments are already resolved, after the reference rewrite. Code is left
-// out. tracLinks is false when the project turned the reference rewrite off:
-// ticket, changeset and wiki references then stay on purpose.
-func keptReferences(refs *references.Refs, text, noAttachment string, tracLinks bool) []string {
+// keptReferences returns a message for each ticket, changeset and wiki reference
+// still in the text the import writes. Code is left out. tracLinks is false when
+// the project turned the reference rewrite off: they then stay on purpose.
+func keptReferences(text string, tracLinks bool) []string {
+	if !tracLinks {
+		return nil
+	}
 	var messages []string
 	reasons := []string{
-		noAttachment,
-		noAttachment,
 		"no commit for it in the changeset mapping",
 		"not in the ticket mapping",
 		noWikiPage,
 	}
-	utils.OutsideCode(refs.Rewrite(text), func(text string) string {
-		if tracLinks {
-			for _, link := range references.WikiLinks(text) {
-				messages = append(messages, link+" kept: "+noWikiPage)
-			}
+	utils.OutsideCode(text, func(text string) string {
+		for _, link := range references.WikiLinks(text) {
+			messages = append(messages, link+" kept: "+noWikiPage)
 		}
 		for _, m := range reKeptRef.FindAllStringSubmatch(text, -1) {
 			for i, reason := range reasons {
 				ref := strings.TrimRight(m[i+1], ".,;:!?")
-				if ref == "" || ref[0] == '!' || (i > 1 && !tracLinks) {
+				if ref == "" || ref[0] == '!' {
 					continue
 				}
 				messages = append(messages, ref+" kept: "+reason)

@@ -95,13 +95,19 @@ show up before the import, and one that a new mapping resolves is gone.
 - `{{{#!div ...}}}` and `{{{#!span ...}}}` wrappers are removed and their text
   is kept. Their `style` and `class` attributes are dropped. Other blocks with
   attributes, such as `{{{#!td style="..."}}}`, are kept as they are.
-- `[[Image(file)]]` and `attachment:"file"` point at the uploaded attachment, on
-  wiki pages as in issue descriptions. On a wiki page, only the page's own
-  attachments are resolved; a reference to another page's attachment, or to a
-  file that is not there, is kept with a warning. So is every attachment
-  reference in a comment, and the form without quotes (`attachment:file`). An
-  image shown in the text is not listed again in the
-  attachments section.
+- `[[Image(file)]]` and `attachment:file` point at the uploaded attachment, in
+  descriptions, comments and wiki pages. The forms with quotes
+  (`attachment:"file"`) and with a label (`[attachment:file label]`) work too.
+  Without quotes, the name ends at a space and does not include punctuation
+  after it, as in Trac. References in code stay as they are.
+- Only the attachments of the same ticket or wiki page are linked. A reference to
+  another one's attachment (`attachment:file:ticket:3`), or to a file that is not
+  there, is kept with a warning.
+- An attachment that the description or page does not link is listed in its
+  attachments section, also when only a comment or code names it.
+- A rerun adds missing attachment links to comments that an older version
+  imported. GitLab then marks these comments as edited. A comment that somebody
+  changed in GitLab stays as it is.
 - Other macros with arguments, such as `[[TitleIndex(Parent/)]]`, are kept as
   they are. A macro without them, such as `[[TitleIndex]]`, becomes a page link.
   Trac's built-in macros of that kind get a warning; one from a plugin cannot be
