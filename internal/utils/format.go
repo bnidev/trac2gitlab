@@ -146,7 +146,8 @@ var (
 	reMacro         = regexp.MustCompile(`!?\[\[([\w/+.-]+)\??(\(.*?\))?\]\]`)
 	reTOCMacro      = regexp.MustCompile(`\[\[(TOC|PageOutline)(?:\(([^)]*)\))?\]\]`)
 	// = Heading =, with optional closing equals signs and an explicit anchor.
-	reHeading = regexp.MustCompile(`(?m)^(={1,6})[ \t]*(.+?)[ \t]*(\r?)$`)
+	reHeading      = regexp.MustCompile(`(?m)^(={1,6})[ \t]*(.+?)[ \t]*(\r?)$`)
+	reHeadingBreak = regexp.MustCompile(`[ \t]*(?:\[\[(?:BR|br)\]\][ \t]*)+`)
 	// The same with indentation. As in Trac, it needs a space after the equals
 	// signs.
 	reIndentedHeading = regexp.MustCompile(`(?m)^[ \t]+(={1,6})[ \t]+(\S.*?)[ \t]*(\r?)$`)
@@ -156,7 +157,8 @@ var (
 
 // convertHeadings rewrites = Heading = as # Heading. The closing equals signs
 // are optional in Trac. GitLab makes its own anchors, so an explicit Trac anchor
-// (== Heading == #anchor) is dropped with a warning.
+// (== Heading == #anchor) is dropped with a warning. A line break would end a
+// Markdown heading, so [[BR]] becomes a space, as in Trac.
 func convertHeadings(input string, warn func(string, ...any)) string {
 	for _, heading := range []*regexp.Regexp{reHeading, reIndentedHeading} {
 		input = heading.ReplaceAllStringFunc(input, func(m string) string {
@@ -166,6 +168,7 @@ func convertHeadings(input string, warn func(string, ...any)) string {
 				warn("heading anchor %q dropped: GitLab makes its own anchors", a[1])
 				text = strings.TrimSuffix(text, a[0])
 			}
+			text = strings.TrimSpace(reHeadingBreak.ReplaceAllString(text, " "))
 			if title := strings.TrimSpace(strings.TrimRight(text, "= \t")); title != "" {
 				text = title
 			}
