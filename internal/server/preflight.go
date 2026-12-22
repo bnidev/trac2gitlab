@@ -29,6 +29,8 @@ type PreflightResult struct {
 	Warnings []string `json:"warnings"`
 	// Settings fingerprints the connection this verdict was made for.
 	Settings string `json:"settings"`
+	// Target is the key of the GitLab project it checked, "" when not reached.
+	Target string `json:"target,omitempty"`
 }
 
 // outdated is shown instead of a verdict that was made for other settings.
@@ -141,6 +143,7 @@ func toResult(r *preflight.Report) PreflightResult {
 		Checks:   checks,
 		Errors:   r.Errors,
 		Warnings: r.Warnings,
+		Target:   r.Target,
 	}
 }
 

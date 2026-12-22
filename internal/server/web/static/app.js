@@ -199,7 +199,10 @@ function stepState(c = app) {
   // The last real run: the top-level record, or LastExecute when a newer dry-run replaced it there.
   const real = c.status?.DryRun ? c.status.LastExecute : c.status;
   const realRan = Object.keys(real?.Phases || {}).length > 0;
-  const executed = realRan && real.Status === "completed";
+  // It counts for the GitLab target it wrote to; done also needs the export it ran with.
+  const onTarget = realRan && c.status.SameTarget;
+  const current = onTarget && c.status.SameExport;
+  const executed = current && real.Status === "completed";
   const p = c.projects.find(x => x.name === c.project) || {};
   return {
     // Connected means both services are known good: a Test button result, else preflight's checks.
@@ -211,11 +214,13 @@ function stepState(c = app) {
     identities: !!c.users?.exists && !!c.users?.users?.length && c.users.users.every(u => u.resolved) && !c.users.newAuthors,
     preflight: pre === "ok" || pre === "warn",
     dryrun: (ran && c.status?.DryRun && c.status.Status === "completed") || jobDone("dry-run") || executed,
-    execute: executed || jobDone("execute"),
+    execute: executed,
+    // The last real run was for another target or an older export.
+    executeOutdated: realRan && !current,
     // The last real run ended with errors, or was cut off.
-    executeProblem: !realRan || (c.job?.kind === "execute" && c.job.status !== "failed") ? "" :
+    executeProblem: !onTarget || (c.job?.kind === "execute" && c.job.status !== "failed") ? "" :
       real.Status === "failed" ? "Finished with errors" : real.Status === "running" && c.job?.status !== "running" ? "Interrupted" : "",
-    finish: !!p.hasValidation && kindOf(p.validationVerdict) !== "fail",
+    finish: !!p.hasValidation && (!realRan || current) && kindOf(p.validationVerdict) !== "fail",
     finishProblem: p.hasValidation && kindOf(p.validationVerdict) === "fail" && !(c.job?.kind === "validate" && c.job.status !== "failed") ? "Validation failed" : "",
     preflightOk: pre === "ok" || pre === "warn",
     preflightKind: c.preflight?.exists ? pre : "",
@@ -350,7 +355,9 @@ async function projectOverview(p) {
   if (stepState(ctx).connect) status = "Connected";
   if (p.hasPreflight) { status = preflight.verdict || "Preflight run"; kind = kind || kindOf(preflight.verdict); }
   if (stepState(ctx).executeProblem) { status = "Execute: " + stepState(ctx).executeProblem.toLowerCase(); kind = "fail"; }
-  if (p.hasValidation) {
+  // An older pass says nothing about a new target or export, or about an execute that was cut off.
+  const oldPass = kindOf(p.validationVerdict) !== "fail" && (stepState(ctx).executeOutdated || stepState(ctx).executeProblem === "Interrupted");
+  if (p.hasValidation && !oldPass) {
     kind = kindOf(p.validationVerdict);
     status = kind === "fail" ? "Validation failed" : kind === "warn" ? "Validated with warnings" : "Validated";
   }
@@ -560,6 +567,7 @@ async function saveService(kind) {
       if (!res.ok) throw new Error(await errText(res));
       await loadConnection();
       await loadPreflight(); // it only counts for the settings it checked
+      await pollJob(); // so does the last execute
       return true;
     } catch (e) {
       setNote(el, "fail", "Save failed: " + netMessage(e));
@@ -611,6 +619,7 @@ async function runPreflight() {
       if (!res.ok) throw new Error(await errText(res));
       await res.json();
       await loadPreflight();
+      await refreshStatus(); // preflight may have found another project at the same path
       await loadProjects();
     } catch (e) {
       setBanner($("verdict"), "fail", "Preflight could not run", netMessage(e));
@@ -804,6 +813,11 @@ function jobPhases(job) {
   return Object.fromEntries(job.steps.map(s => [s.name, {Status: s.status, Total: s.total, Completed: s.done, Failed: s.failed, Skipped: s.skipped}]));
 }
 
+// Names the target of a real run; runs from older versions did not record it.
+function executeTitle(run) {
+  return "Last execute: written to " + (run.Target ? run.Target.URL.replace(/^https?:\/\//, "") + " / " + run.Target.Path : "GitLab");
+}
+
 function renderPlan() {
   const phases = app.status?.Phases || {};
   const names = sortedPhases(phases);
@@ -813,13 +827,13 @@ function renderPlan() {
   const html = live && !live.steps?.length ? '<div class="empty">' + esc(titleCase(live.kind)) + " running: checking the GitLab target. The phases appear here when they start.</div>"
     : live ? phaseTable(jobPhases(live), live.kind === "execute" ? "Execute running: written to GitLab so far" : "Dry-run running: the plan so far",
       "Live counts from the running job. state/migration.yaml is updated when each phase ends.")
-    : names.length ? phaseTable(phases, mode === "dry-run" ? "Last dry-run: the plan, nothing written" : "Last execute: written to GitLab", "From the last " + mode + " in state/migration.yaml")
+    : names.length ? phaseTable(phases, mode === "dry-run" ? "Last dry-run: the plan, nothing written" : executeTitle(app.status), "From the last " + mode + " in state/migration.yaml")
     : '<div class="empty">No plan yet. <button class="btn link" type="button" data-goto-dry>Go to dry-run' + icon("arrow-right") + "</button></div>";
   // A newer dry-run sits on top of the last real run: show that run's result too.
   const last = app.status?.DryRun ? app.status.LastExecute : null;
   const lastEl = $("lastExecute");
   lastEl.hidden = !Object.keys(last?.Phases || {}).length || live?.kind === "execute";
-  lastEl.innerHTML = lastEl.hidden ? "" : phaseTable(last.Phases, "Last execute: written to GitLab", "From the last execute" + (last.FinishedAt ? ", finished " + esc(ago(last.FinishedAt)) : "") + " in state/migration.yaml");
+  lastEl.innerHTML = lastEl.hidden ? "" : phaseTable(last.Phases, executeTitle(last), "From the last execute" + (last.FinishedAt ? ", finished " + esc(ago(last.FinishedAt)) : "") + " in state/migration.yaml");
   document.querySelectorAll("[data-plan]").forEach(el => { el.innerHTML = html; });
   document.querySelectorAll("[data-goto-dry]").forEach(b => b.addEventListener("click", () => showStep("dryrun")));
   $("sCounts").innerHTML = names.length ? names.map(n => '<div class="stat"><span>' + esc(titleCase(n)) + '</span><b>' + (phases[n].Total || 0).toLocaleString() + "</b></div>").join("")
@@ -869,6 +883,7 @@ function renderJob() {
   const logs = document.querySelectorAll("[data-log]");
   if (!job || job.exists === false) {
     $("sJob").textContent = "None in this session";
+    $("executeVerdict").hidden = true;
     logs.forEach(l => { l.textContent = "No job yet."; });
     return;
   }
@@ -879,7 +894,10 @@ function renderJob() {
   const progress = progressText(job);
   const detail = job.error || (job.status === "running" ? (progress ? progress + ". " : "Job " + job.id + " is running. ") + "This page updates every 2 seconds." : "Job " + job.id);
   const bar = progressBar(job);
-  if (job.kind === "export") setBanner($("exportVerdict"), kind, title, detail, bar);
+  if (job.kind === "export") {
+    setBanner($("exportVerdict"), kind, title, detail, bar);
+    if (job.status !== "running") $("executeVerdict").hidden = true; // it was for the old export
+  }
   if (job.kind === "dry-run") setBanner($("jobStatus"), kind, title, detail, bar);
   if (job.kind === "validate") setNote($("valVerdict"), kind, title + ". " + detail);
   if (job.kind === "execute") {
@@ -986,7 +1004,8 @@ function renderGate() {
   else if (!st.preflightOk) setBanner($("executeBanner"), "fail", "Locked: preflight is " + (app.preflight?.exists ? app.preflight.verdict : "not run"), "Execute unlocks at READY or READY WITH WARNINGS.");
   else if (st.executeProblem) setBanner($("executeBanner"), "fail", st.executeProblem, st.executeProblem === "Interrupted" ? "Execute again to resume. Finished objects are not created twice." : "See the errors below. Fix the cause and execute again to retry what failed, or continue to Patch & validate.");
   else if (st.execute) setBanner($("executeBanner"), "ok", "Executed", "Continue to Patch & validate.");
-  else setBanner($("executeBanner"), "warn", "Ready to execute", "Review the plan, then type the project path to confirm. This writes to GitLab.");
+  else setBanner($("executeBanner"), "warn", "Ready to execute", (!st.executeOutdated ? "" : app.status.SameTarget
+    ? "The Trac export is newer than the last execute. " : "The last execute wrote to another GitLab project. ") + "Review the plan, then type the project path to confirm. This writes to GitLab.");
   updateExecuteButton();
 }
 

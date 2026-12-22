@@ -67,6 +67,15 @@ A dry-run after a real run does not replace the real run's record: the file
 then holds the dry-run at the top and the last real run under `last_execute`,
 and the next `--execute` continues from `last_execute`.
 
+A real run also records its GitLab project (`target`) and the export it imported
+(`export_started_at`). The wizard shows Execute as done only while both match the
+current target and export. After you change the GitLab project or export again,
+the step is ready to execute again, and the old run's table names its target.
+Only the last real run is kept. If you execute into project A, then B, and switch
+back to A, Execute is no longer done for A. Running it again skips finished
+objects. A state file from an older version has no target, so its run counts for
+the current one until the next execute.
+
 Per-object mappings (`data/trac-notes.json`, `data/trac-attachments.json`,
 `data/trac-wiki-attachments.json`) let reruns skip completed objects. Rerun the
 same command to retry failed work.

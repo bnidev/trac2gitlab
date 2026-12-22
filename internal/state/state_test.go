@@ -4,6 +4,7 @@ import (
 	"os"
 	"path/filepath"
 	"testing"
+	"time"
 )
 
 func TestStateRoundTrip(t *testing.T) {
@@ -135,5 +136,52 @@ func TestLoadOldFormat(t *testing.T) {
 	}
 	if last := m.LastExecuteRun(); last == nil || last.Phases["issues"].Total != 3 {
 		t.Fatalf("last execute = %+v", last)
+	}
+}
+
+func TestRanOn(t *testing.T) {
+	a := &Target{Key: "1@t1", URL: "https://gitlab.test", ID: 1, Path: "g/a"}
+	for _, tc := range []struct {
+		name    string
+		ran     *Target
+		current Target
+		want    bool
+	}{
+		{"same path", a, Target{URL: a.URL, Path: "G/a"}, true},
+		{"other path", a, Target{URL: a.URL, Path: "g/b"}, false},
+		{"same id", a, Target{URL: a.URL, ID: 1, Path: "old/name"}, true},
+		{"other id", a, Target{URL: a.URL, ID: 2, Path: "g/a"}, false},
+		{"other instance", a, Target{URL: "https://other.test", Path: "g/a"}, false},
+		{"renamed, same key", a, Target{Key: "1@t1", URL: a.URL, Path: "g/new"}, true},
+		{"recreated at the same path", a, Target{Key: "2@t2", URL: a.URL, Path: "g/a"}, false},
+		{"run without a target", nil, Target{Key: "2@t2", URL: a.URL, Path: "g/b"}, true},
+	} {
+		if got := (&Migration{Target: tc.ran}).RanOn(tc.current); got != tc.want {
+			t.Errorf("%s: %v, want %v", tc.name, got, tc.want)
+		}
+	}
+}
+
+func TestRanWith(t *testing.T) {
+	at := func(hour int) *time.Time {
+		v := time.Date(2026, 11, 9, hour, 0, 0, 5, time.UTC)
+		return &v
+	}
+	for _, tc := range []struct {
+		name    string
+		run     Migration
+		current *time.Time
+		want    bool
+	}{
+		{"same export", Migration{ExportStartedAt: at(1), FinishedAt: at(2)}, at(1), true},
+		{"newer export", Migration{ExportStartedAt: at(1), FinishedAt: at(2)}, at(3), false},
+		{"export started during the run", Migration{ExportStartedAt: at(1), FinishedAt: at(3)}, at(2), false},
+		{"no export recorded", Migration{ExportStartedAt: at(1)}, nil, true},
+		{"old run, export before it", Migration{FinishedAt: at(2)}, at(1), true},
+		{"old run, export after it", Migration{FinishedAt: at(2)}, at(3), false},
+	} {
+		if got := tc.run.RanWith(tc.current); got != tc.want {
+			t.Errorf("%s: %v, want %v", tc.name, got, tc.want)
+		}
 	}
 }

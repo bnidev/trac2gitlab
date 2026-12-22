@@ -52,6 +52,7 @@ func printStatus(projectDir string, run *state.Migration) {
 		fmt.Printf("Finished: %s\n", run.FinishedAt.UTC().Format("2006-01-02 15:04:05Z"))
 	}
 
+	printTarget(run)
 	printPhases(run)
 	if last := run.LastExecute; run.DryRun && last != nil {
 		fmt.Printf("Last execute: %s", last.Status)
@@ -59,10 +60,18 @@ func printStatus(projectDir string, run *state.Migration) {
 			fmt.Printf(", finished %s", last.FinishedAt.UTC().Format("2006-01-02 15:04:05Z"))
 		}
 		fmt.Println()
+		printTarget(last)
 		printPhases(last)
 	}
 
 	fmt.Printf("Next:     %s\n", nextStep(projectDir, run))
+}
+
+// printTarget shows where a real run wrote; older runs did not record it.
+func printTarget(run *state.Migration) {
+	if run.Target != nil {
+		fmt.Printf("Target:   %s on %s\n", run.Target.Path, run.Target.URL)
+	}
 }
 
 func printPhases(run *state.Migration) {

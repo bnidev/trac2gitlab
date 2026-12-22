@@ -96,6 +96,18 @@ func (r *Jobs) Start(project, kind string, fn func(j *Job) error) (*Job, error) 
 	return job, nil
 }
 
+// ForgetExecute drops a project's finished execute job. Its result belongs to
+// the GitLab target it ran against and stays in state/migration.yaml.
+func (r *Jobs) ForgetExecute(project string) {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	for id, j := range r.byID {
+		if j.Project == project && j.Kind == "execute" && j.Status != "running" {
+			delete(r.byID, id)
+		}
+	}
+}
+
 // Append adds a timestamped line to the job log.
 func (r *Jobs) Append(id, line string) {
 	r.mu.Lock()
