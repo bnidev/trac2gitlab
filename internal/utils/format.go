@@ -53,6 +53,14 @@ func ConvertTracToMarkdown(input string) (string, []string) {
 	input = keepEscapedLinks(input, &code)
 
 	warnMacros(input, code.restore, warn)
+
+	// [[TOC]] and [[PageOutline]] → GitLab's table of contents. Kept aside, so
+	// the link rule below does not take [[_TOC_]] for a page.
+	input = convertTableOfContents(input, code.keep, warn)
+
+	// URLs and other link targets are not formatted.
+	input = keepLinkTargets(input, &code)
+
 	input = convertHeadings(input, warn)
 
 	// Font styles
@@ -89,10 +97,6 @@ func ConvertTracToMarkdown(input string) (string, []string) {
 		parts := reWikiLink.FindStringSubmatch(m)
 		return wikiLink(parts[1], parts[2])
 	})
-
-	// [[TOC]] and [[PageOutline]] → GitLab's table of contents. Kept aside, so
-	// the link rule below does not take [[_TOC_]] for a page.
-	input = convertTableOfContents(input, code.keep, warn)
 
 	// Trac inline links/anchors: [[Page]], [[Page|label]], [[#anchor|label]].
 	// Macros like [[Image(...)]] are left for the importer (they need URLs).
