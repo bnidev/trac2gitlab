@@ -27,8 +27,25 @@ func LoadWarnings(cfg *config.Config) (warnings []trac.ConversionWarning, found 
 	if err != nil {
 		return nil, found, err
 	}
-	return exporter.SortWarnings(append(warnings, kept...)), found, nil
+	// The export already names a macro it changed to a page link.
+	reported := map[trac.ConversionWarning]bool{}
+	for _, w := range warnings {
+		if m := reMacroLink.FindStringSubmatch(w.Message); m != nil {
+			w.Message = fmt.Sprintf("[%s](%s.md) kept: %s", m[1], m[1], noWikiPage)
+			reported[w] = true
+		}
+	}
+	for _, w := range kept {
+		if !reported[w] {
+			warnings = append(warnings, w)
+		}
+	}
+	return exporter.SortWarnings(warnings), found, nil
 }
+
+const noWikiPage = "no imported wiki page with that name"
+
+var reMacroLink = regexp.MustCompile(`^\[\[(\w+)\]\] changed to a page link`)
 
 // KeptReferences lists the references in the exported tickets, comments and
 // wiki pages that the importer cannot resolve and leaves as Trac text. It
@@ -130,9 +147,14 @@ func keptReferences(refs *references.Refs, text, noAttachment string, tracLinks 
 		noAttachment,
 		"no commit for it in the changeset mapping",
 		"not in the ticket mapping",
-		"no imported wiki page with that name",
+		noWikiPage,
 	}
 	utils.OutsideCode(refs.Rewrite(text), func(text string) string {
+		if tracLinks {
+			for _, link := range references.WikiLinks(text) {
+				messages = append(messages, link+" kept: "+noWikiPage)
+			}
+		}
 		for _, m := range reKeptRef.FindAllStringSubmatch(text, -1) {
 			for i, reason := range reasons {
 				ref := strings.TrimRight(m[i+1], ".,;:!?")

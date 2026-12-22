@@ -72,18 +72,18 @@ func ConvertTracToMarkdown(input string) (string, []string) {
 	// External links: [http://url Label]
 	input = regexp.MustCompile(`\[(https?://[^\s\]]+)\s+([^\]]+)\]`).ReplaceAllString(input, `[$2]($1)`)
 
-	// Quoted names may hold spaces: [wiki:"Page Name#section" Label]
-	input = reQuotedWikiLink.ReplaceAllStringFunc(input, convertQuotedWikiLink)
-
-	// Wiki links: [wiki:Page Label] / [wiki:Page] → [Label](Page.md)
-	reWikiLink := regexp.MustCompile(`\[wiki:([^\s\]]+)(?:\s+([^\]]+))?\]`)
+	// Wiki links: [[wiki:Page|Label]] before [wiki:Page Label], which would
+	// match inside the double brackets. A leading ! is Trac's escape.
+	input = reWikiDoubleLink.ReplaceAllStringFunc(input, func(m string) string {
+		if m[0] == '!' {
+			return code.keep(m)
+		}
+		parts := reWikiDoubleLink.FindStringSubmatch(m)
+		return wikiLink(parts[1], parts[2])
+	})
 	input = reWikiLink.ReplaceAllStringFunc(input, func(m string) string {
 		parts := reWikiLink.FindStringSubmatch(m)
-		page, label := parts[1], parts[2]
-		if label == "" {
-			label = page
-		}
-		return "[" + label + "](" + page + ".md)"
+		return wikiLink(parts[1], parts[2])
 	})
 
 	// [[TOC]] and [[PageOutline]] → GitLab's table of contents. Kept aside, so
@@ -385,21 +385,35 @@ func convertTracLinks(input string) string {
 		if strings.HasPrefix(target, "#") {
 			return "[" + label + "](" + target + ")"
 		}
+		// [[Page#section]] is a wiki link; [[ticket:3#comment:1]] is not.
+		if strings.Contains(target, "#") && !strings.Contains(target, ":") {
+			return wikiLink(target, label)
+		}
 		return "[" + label + "](" + target + ".md)"
 	})
 }
 
 // Trac takes double or single quotes around a page name.
-var reQuotedWikiLink = regexp.MustCompile(`\[wiki:("[^"\n]+"|'[^'\n]+')(?:\s+([^\]]+))?\]`)
+var (
+	reWikiLink       = regexp.MustCompile(`\[wiki:("[^"\n]+"|'[^'\n]+'|[^\s\]]+)(?:\s+([^\]]+))?\]`)
+	reWikiDoubleLink = regexp.MustCompile(`!?\[\[wiki:("[^"\n]+"|'[^'\n]+'|[^\]|\n]+)\s*(?:\|([^\]]*))?\]\]`)
+)
 
-// convertQuotedWikiLink rewrites [wiki:"Page Name#section" Label] as
-// [Label](<Page Name.md#section>). A Markdown link target with spaces is only
-// valid in angle brackets. The importer points it at the GitLab page.
-func convertQuotedWikiLink(m string) string {
-	parts := reQuotedWikiLink.FindStringSubmatch(m)
-	target, label := parts[1][1:len(parts[1])-1], parts[2]
-	if label == "" {
+// wikiLink returns the Markdown link for a Trac wiki target: [Label](Page.md),
+// or [Label](<Page Name.md#section>) for a quoted name, a section, or a name
+// that is only a valid or clear link target in angle brackets. The importer
+// points it at the GitLab page.
+func wikiLink(target, label string) string {
+	target = strings.TrimSpace(target)
+	quoted := len(target) > 2 && (target[0] == '"' || target[0] == '\'') && target[len(target)-1] == target[0]
+	if quoted {
+		target = target[1 : len(target)-1]
+	}
+	if label = strings.TrimSpace(label); label == "" {
 		label = target
+	}
+	if !quoted && !strings.ContainsAny(target, "#: ()") {
+		return "[" + label + "](" + target + ".md)"
 	}
 	page, section, found := strings.Cut(target, "#")
 	if page = strings.TrimSpace(page); page != "" {

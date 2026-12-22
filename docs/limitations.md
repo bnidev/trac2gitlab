@@ -54,12 +54,13 @@
   prefix. Use full hashes in the mapping if collisions matter.
 - Wiki links use the slug GitLab gives a page title. Use
   `mappings/wiki-pages.json` for overrides.
-- A section in a quoted wiki link (`[wiki:"Page Name#section"]`) is kept. The
-  link opens the right page, but it only jumps to the section if GitLab's own
-  heading anchor has the same name.
+- A section in a wiki link (`[wiki:Page#section]`) is kept. The link opens
+  the right page, but it only jumps to the section if GitLab's own heading
+  anchor has the same name.
 - Unknown ticket/changeset/wiki references are left unchanged. References such as
   `ticket:12`, `changeset:1a2b3c4d5e6f` and `wiki:Page` that stay as text are
-  listed with the conversion warnings.
+  listed with the conversion warnings. So are links to a wiki page that is not
+  imported: they stay in the form of the export, such as `[label](Page.md)`.
 
 ## Markup conversion
 
