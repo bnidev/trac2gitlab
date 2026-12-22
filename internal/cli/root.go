@@ -1,7 +1,7 @@
 package cli
 
 import (
-	"log/slog"
+	"fmt"
 	"os"
 
 	"github.com/bnidev/trac2gitlab/internal/app"
@@ -20,6 +20,9 @@ func Execute(ctx *app.AppContext) {
 	projectDir := "."
 	rootCmd.PersistentFlags().StringVar(&projectDir, "project-dir", ".", "migration project directory")
 	rootCmd.PersistentPreRunE = func(cmd *cobra.Command, args []string) error {
+		// Flags and arguments are valid by now: a later error is about the
+		// migration, not the command line, so the help text would only bury it.
+		cmd.SilenceUsage = true
 		ctx.ProjectDir = projectDir
 		switch cmd.Name() {
 		case "init", "status", "version", "serve", "wizard":
@@ -35,8 +38,10 @@ func Execute(ctx *app.AppContext) {
 
 	SetupCommands(ctx)
 
+	// Cobra would print the error too; print it once, here.
+	rootCmd.SilenceErrors = true
 	if err := rootCmd.Execute(); err != nil {
-		slog.Error("Command execution failed", "errorMsg", err)
+		fmt.Fprintln(os.Stderr, "Error:", err)
 		os.Exit(1)
 	}
 }
