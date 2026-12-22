@@ -182,8 +182,8 @@ trac2gitlab patch
 trac2gitlab patch --apply
 ```
 
-Paste the emitted block into the GitLab host shell. It writes a temporary Ruby
-file inside the container, runs `gitlab-rails runner`, and deletes the file.
+Paste the emitted block into the GitLab host shell. It passes its code directly
+to `gitlab-rails runner` inside the container and leaves no file behind.
 Use `--container <name>` if the container is not called `gitlab`, or
 `--omnibus` for a host install. The block updates `issues.author_id` and
 `notes.author_id` only; unmapped authors are reported and skipped.
