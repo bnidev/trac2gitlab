@@ -108,3 +108,7 @@ trac2gitlab validate --project-dir projects/my-project
 The report covers issues, notes, attachments, wiki, labels, timestamps, and
 authors. Missing objects are errors; author/timestamp drift is a warning. It
 also lists the export's conversion warnings, grouped by ticket and wiki page.
+
+If the last export is incomplete, the verdict is `FAIL` and the report names the
+export error, because missing content cannot be compared. Rerun the export, then
+migrate and validate again.

@@ -96,7 +96,8 @@ in GitLab after the migration.
   the command exits non-zero.
 - A ticket, attachment, milestone, or wiki page that cannot be exported does not
   stop the export, but the command fails, names it, and records the export as
-  incomplete in `state/export.yaml`. Preflight warns until an export succeeds.
+  incomplete in `state/export.yaml`. Preflight warns and `validate`
+  reports `FAIL` until an export succeeds.
 - A request to Trac or GitLab fails when the server stops answering: after
   30 seconds without a connection, or 2 minutes without a response or without
   any data moving. The error names the server, and the object is recorded as a

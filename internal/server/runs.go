@@ -162,6 +162,9 @@ func runValidate(cfg *config.Config, log func(string)) error {
 	if err := os.WriteFile(path, []byte(report.Markdown(filepath.Base(cfg.ProjectDir))), 0644); err != nil {
 		return fmt.Errorf("write report: %w", err)
 	}
+	if report.ExportProblem != "" {
+		log("the last export is incomplete: " + report.ExportProblem)
+	}
 	log("verdict: " + report.Verdict())
 	if report.Verdict() == "FAIL" {
 		return fmt.Errorf("validation failed (%d errors)", len(report.Errors))
