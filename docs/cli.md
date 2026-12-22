@@ -139,8 +139,8 @@ trac2gitlab validate --project-dir projects/my-project
 
 Compares the export with GitLab and writes `reports/validation.md`. Exits
 non-zero on `FAIL`. The report also lists the conversion warnings and kept references,
-grouped by ticket and wiki page; any of them make the verdict
-`PASS WITH WARNINGS`. If the last export is incomplete, the verdict is `FAIL` and
+grouped by ticket and wiki page, without those of excluded wiki pages; any of them
+make the verdict `PASS WITH WARNINGS`. If the last export is incomplete, the verdict is `FAIL` and
 the export error is named. The report names the GitLab project it checked, and
 `state/validation.yaml` records it.
 

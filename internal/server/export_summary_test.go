@@ -100,6 +100,7 @@ func TestExportSummaryConversionWarnings(t *testing.T) {
 		name string
 		file string // data/conversion-warnings.json; "" writes none
 		desc string // description of ticket 1
+		opts string // export_options in migration.yaml
 		text string
 	}{
 		{name: "export before warnings were kept"},
@@ -108,6 +109,12 @@ func TestExportSummaryConversionWarnings(t *testing.T) {
 			name: "warnings",
 			file: `{"warnings": [{"ticket": 1, "field": "description", "message": "m"}, {"page": "Start", "version": 2, "field": "page", "message": "m"}]}`,
 			text: "2 conversion warnings in 1 ticket and 1 wiki page",
+		},
+		{
+			name: "excluded wiki page",
+			file: `{"warnings": [{"ticket": 1, "field": "description", "message": "m"}, {"page": "Start", "version": 2, "field": "page", "message": "m"}]}`,
+			opts: "export_options:\n  wiki_exclude: [\"St*\"]\n",
+			text: "1 conversion warning in 1 ticket",
 		},
 		{
 			name: "kept reference",
@@ -123,7 +130,7 @@ func TestExportSummaryConversionWarnings(t *testing.T) {
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			srv, dir := newWikiProject(t, "")
+			srv, dir := newWikiProject(t, tt.opts)
 			if err := os.MkdirAll(filepath.Join(dir, "data", "tickets"), 0o755); err != nil {
 				t.Fatal(err)
 			}

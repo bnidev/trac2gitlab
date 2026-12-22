@@ -212,6 +212,22 @@ func TestLoadConversion(t *testing.T) {
 	if r.Conversion == nil || r.Conversion.Warnings != 2 || len(r.Warnings) != 0 {
 		t.Errorf("with file: conversion=%+v warnings=%v", r.Conversion, r.Warnings)
 	}
+
+	// Excluded wiki pages are not imported, so their warnings are not listed.
+	c.Add(trac.ConversionWarning{Page: "TracGuide", Version: 1, Field: trac.FieldPage, Message: "m"})
+	if _, err := c.Write(cfg.ExportOptions.ExportDir); err != nil {
+		t.Fatal(err)
+	}
+	for want, exclude := range map[int][]string{3: nil, 2: {"Trac*"}} {
+		cfg.ExportOptions.WikiExclude = exclude
+		r = &Report{}
+		if err := loadConversion(r, cfg); err != nil {
+			t.Fatal(err)
+		}
+		if r.Conversion == nil || r.Conversion.Warnings != want {
+			t.Errorf("excluding %q: conversion=%+v, want %d warnings", exclude, r.Conversion, want)
+		}
+	}
 }
 
 func TestCheckIssueOwner(t *testing.T) {

@@ -51,8 +51,9 @@ Read-only against both systems.
    - **Conversion warnings** — Trac markup the export kept or changed, from
      `data/conversion-warnings.json`, and references the import kept as Trac text
      (worked out from `data/` and `mappings/`, not in that file), grouped by
-     ticket and wiki page. They make
-     the verdict `PASS WITH WARNINGS`. Each named place needs a manual look in
+     ticket and wiki page. Warnings of excluded wiki pages are left out here
+     but stay in the file, so the file can list more. Listed warnings
+     make the verdict `PASS WITH WARNINGS`. Each named place needs a manual look in
      GitLab; list them as remaining manual work. A warning that the file is
      missing means the export predates it: rerun the export.
    - `PASS` / `PASS WITH WARNINGS` / `FAIL` is the final status.
