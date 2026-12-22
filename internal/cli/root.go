@@ -2,7 +2,9 @@ package cli
 
 import (
 	"fmt"
+	"log/slog"
 	"os"
+	"time"
 
 	"github.com/bnidev/trac2gitlab/internal/app"
 	"github.com/bnidev/trac2gitlab/internal/config"
@@ -32,6 +34,7 @@ func Execute(ctx *app.AppContext) {
 		if err != nil {
 			return err
 		}
+		cfg.OnLimitWait = func(text string, _ time.Duration) { slog.Warn(text) }
 		ctx.Config = &cfg
 		return nil
 	}

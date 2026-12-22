@@ -281,6 +281,16 @@ show up before the import, and one that a new mapping resolves is gone.
   failure that a rerun picks up. There is no limit on the total time, so a large
   attachment can take as long as it needs while data keeps moving. These limits
   cannot be changed.
+- GitLab limits how many requests a user can send. By default it allows 300 new
+  comments per minute. When GitLab refuses a request because of a limit, the run
+  waits as long as GitLab asks and then sends it again. The log says so, and in
+  the wizard the running job does too. A refused comment was not created, so none
+  is created twice. One request waits at most 5 times and at most one hour in
+  total. After that it fails, and the following requests of the same kind fail
+  without a wait until GitLab accepts one again. A rerun picks up what failed.
+  The parts of the wizard that answer at once, such as the connection tests,
+  Preflight, the user check and the patch script, wait at most 10 seconds and
+  then show the limit as an error. Try again after the time it names.
 - Mapping-file write failures are fatal: they protect against duplicate notes
   or uploads on rerun.
 - A partial run can leave the target in a mixed state. Inspect

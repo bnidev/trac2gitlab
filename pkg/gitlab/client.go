@@ -45,7 +45,7 @@ func NewGitLabClient(config *config.Config) (*Client, error) {
 	// A new http.Client per GitLab client: the library may wrap its Transport.
 	opts := []gitlab.ClientOptionFunc{
 		gitlab.WithBaseURL(url),
-		gitlab.WithHTTPClient(&http.Client{Transport: rt}),
+		gitlab.WithHTTPClient(&http.Client{Transport: &limitTransport{base: rt, onWait: config.OnLimitWait}}),
 	}
 
 	git, err := gitlab.NewClient(config.GitLab.Token, opts...)
