@@ -139,6 +139,10 @@ show up before the import, and one that a new mapping resolves is gone.
 
 - Per-object failures are recorded and skipped; the phase is marked failed and
   the command exits non-zero.
+- An issue counts as missing only when GitLab answers 404. When the lookup fails
+  in another way, for example with 403 or 500, that issue is recorded as a
+  failure with the cause, in a dry-run too. The issues phase then neither creates
+  nor changes it, and the next run tries again.
 - A ticket, attachment, milestone, or wiki page that cannot be exported does not
   stop the export, but the command fails, names it, and records the export as
   incomplete in `state/export.yaml`. Preflight warns and `validate`

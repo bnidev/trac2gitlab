@@ -180,7 +180,11 @@ func Run(client *gitlab.Client, cfg *config.Config) (*Report, error) {
 		issue, err := client.GetIssue(project.ID, iid)
 		if err != nil {
 			report.Issues.Failed++
-			report.fail("issue #%d not found", iid)
+			if errors.Is(err, gitlab.ErrNotFound) {
+				report.fail("issue #%d not found", iid)
+			} else {
+				report.fail("look up issue #%d: %v", iid, err)
+			}
 			continue
 		}
 		issues[iid] = issue
@@ -333,7 +337,7 @@ func checkAttachments(report *Report, client *gitlab.Client, cfg *config.Config,
 		issue := issues[record.TicketID]
 		if issue == nil {
 			report.Attachments.Failed++
-			report.fail("attachment %q references missing issue #%d", record.Filename, record.TicketID)
+			report.fail("attachment %q references issue #%d, which is missing or could not be read", record.Filename, record.TicketID)
 			continue
 		}
 		if linkPresent(issue.Description, record) {

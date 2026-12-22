@@ -58,6 +58,8 @@ Read-only against both systems.
    - Incomplete export: rerun `export` until it succeeds, then `migrate` and
      `validate`.
    - Missing content: fix the cause and rerun `migrate` (idempotent).
+   - `look up issue #N: ...`: GitLab did not answer the lookup, so the issue is
+     unverified, not missing. Fix the cause, then rerun `validate`.
    - Author warnings: rerun `patch`, then `validate`.
    - Owner not assigned (only with `assign_owners: true`): the owner cannot read the GitLab project, or somebody changed
      the assignee. Give the owner access and rerun `migrate`, or accept it.
