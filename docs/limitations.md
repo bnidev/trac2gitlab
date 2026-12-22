@@ -52,6 +52,9 @@
 - Other additions to a ticket number, such as `ticket:3#anchor` or
   `ticket:3?x=1`, also link to the issue. Without a label, the link text shows
   the addition: `#3#anchor`.
+- References to several tickets, such as `ticket:1-3` or `ticket:1,2`, stay as
+  text and are listed with the conversion warnings. `ticket:1, ticket:2`
+  becomes two links.
 - Issue titles cannot hold links. Only `ticket:3` becomes `#3` there; wiki and
   changeset references stay as text.
 - A rerun also rewrites the ticket references of comments that an older version

@@ -91,6 +91,8 @@ func TestKeptReferencesInText(t *testing.T) {
 		noCommit = " kept: no commit for it in the changeset mapping"
 		noTicket = " kept: not in the ticket mapping"
 		noPage   = " kept: no imported wiki page with that name"
+		several  = " kept: it names several tickets, and only single tickets become links"
+		notPlain = " kept: it is not a plain ticket number"
 	)
 	for name, tc := range map[string]struct {
 		in   string
@@ -121,6 +123,17 @@ func TestKeptReferencesInText(t *testing.T) {
 		"unknown comment [[]]": {in: "[[ticket:9#comment:1|a]]", want: []string{"ticket:9#comment:1" + noTicket}},
 		"unknown short form":   {in: "(#9#comment:1)", want: []string{"#9#comment:1" + noTicket}},
 		"unknown query":        {in: "[ticket:9?a=(1),2 b]", want: []string{"ticket:9?a=(1),2" + noTicket}},
+		"ticket range":         {in: "see ticket:5-7.", want: []string{"ticket:5-7" + several}},
+		"ticket list":          {in: "(ticket:5,9), ticket:#5,6", want: []string{"ticket:#5,6" + several, "ticket:5,9" + several}},
+		"range and list":       {in: "ticket:5-7,12,", want: []string{"ticket:5-7,12" + several}},
+		"unknown range":        {in: "ticket:100-300", want: []string{"ticket:100-300" + several}},
+		"range with query":     {in: "ticket:5-7?a=1", want: []string{"ticket:5-7?a=1" + several}},
+		"range link":           {in: "[ticket:5,6 a] [[ticket:5-7|a]]", want: []string{"ticket:5,6" + several, "ticket:5-7" + several}},
+		"range of a comment":   {in: "comment:1:ticket:5-7", want: []string{"comment:1:ticket:5-7" + several}},
+		"range then tickets":   {in: "ticket:5-7,ticket:5,ticket:9", want: []string{"ticket:5-7" + several, "ticket:9" + noTicket}},
+		"no range":             {in: "ticket:5, and ticket:5,ticket:5 ticket:5-based ticket:5 - 7 ticket:5: comment:1:ticket:5 #5-7 #5,6"},
+		"escaped range":        {in: "!ticket:5-7 ![ticket:5,6 a] `ticket:5-7`"},
+		"file after a ticket":  {in: "ticket:5:a.png, [ticket:5:b.png a] ticket:5b", want: []string{"ticket:5:a.png" + notPlain, "ticket:5:b.png" + notPlain, "ticket:5b" + notPlain}},
 		"escaped comment":      {in: "!ticket:9#comment:1 !#9#comment:1 ![ticket:9#comment:1 a] `ticket:9#comment:1`"},
 		"known changeset":      {in: "changeset:abcdef12"},
 		"unknown changeset":    {in: "In [changeset:123456789].", want: []string{"changeset:123456789" + noCommit}},
