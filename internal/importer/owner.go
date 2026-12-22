@@ -53,15 +53,15 @@ type ownerAssigner struct {
 
 // userID returns the GitLab user to assign, or 0 when assigning is off, the
 // owner is not mapped or GitLab already left them out.
-func (o *ownerAssigner) userID(owner string) int64 {
+func (o *ownerAssigner) userID(owner string) (int64, error) {
 	if !o.enabled || owner == "" || o.users == nil {
-		return 0
+		return 0, nil
 	}
-	id := ResolveAuthor(o.users, o.resolver, owner)
-	if o.refused[id] {
-		return 0
+	id, err := ResolveAuthor(o.users, o.resolver, owner)
+	if err != nil || o.refused[id] {
+		return 0, err
 	}
-	return id
+	return id, nil
 }
 
 // accepted checks GitLab's answer to an assignment.
@@ -81,7 +81,10 @@ func (o *ownerAssigner) assignExisting(issue *gitlab.Issue, flat *IssueFlat, dry
 	if flat.Owner == "" {
 		return false, nil
 	}
-	userID := o.userID(flat.Owner)
+	userID, err := o.userID(flat.Owner)
+	if err != nil {
+		return false, fmt.Errorf("owner of issue %d: %w", flat.ID, err)
+	}
 	if userID != 0 && IsAssigned(issue, userID) {
 		return false, nil
 	}

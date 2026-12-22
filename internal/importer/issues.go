@@ -106,7 +106,12 @@ func ImportIssues(client *gitlab.Client, config *config.Config) (Result, error) 
 		}
 		authorID := int64(0)
 		if users != nil {
-			authorID = ResolveAuthor(users, resolver, flat.Reporter)
+			if authorID, err = ResolveAuthor(users, resolver, flat.Reporter); err != nil {
+				err = fmt.Errorf("reporter of issue %d: %w", flat.ID, err)
+				result.fail(err)
+				slog.Error("Skipping issue", "ID", flat.ID, "errorMsg", err)
+				continue
+			}
 		}
 		flat.Description = withAuthorFooter(flat.Description, flat.Reporter, flat.CreatedAt, authorID)
 		// Attachments uploaded by an earlier run are part of the description, so
@@ -135,7 +140,13 @@ func ImportIssues(client *gitlab.Client, config *config.Config) (Result, error) 
 			continue
 		}
 		if err != nil {
-			ownerID := owners.userID(flat.Owner)
+			ownerID, err := owners.userID(flat.Owner)
+			if err != nil {
+				err = fmt.Errorf("owner of issue %d: %w", flat.ID, err)
+				result.fail(err)
+				slog.Error("Skipping issue", "ID", flat.ID, "errorMsg", err)
+				continue
+			}
 			flat.Description = describe(flat.Owner != "" && ownerID == 0)
 			slog.Debug("Importing new issue", "ID", flat.ID, "Title", flat.Title)
 			if config.DryRun {

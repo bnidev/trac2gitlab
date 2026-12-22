@@ -152,6 +152,15 @@ show up before the import, and one that a new mapping resolves is gone.
   in another way, for example with 403 or 500, that issue is recorded as a
   failure with the cause, in a dry-run too. The issues phase then neither creates
   nor changes it, and the next run tries again.
+- The same applies when the lookup of a mapped user fails. Every issue and
+  comment that needs this user is recorded as a failure and is not written, so
+  it does not get a wrong `Originally by ...` footer. GitLab is asked once per
+  phase, and the next run tries again.
+- If the author of an imported comment is mapped later, a rerun removes the
+  `Originally by ...` footer from the comment, as it does in issue descriptions.
+  It also removes footers that an older version added after a failed lookup.
+  GitLab then marks these comments as edited. A comment that somebody changed in
+  GitLab stays as it is. Run `patch` again afterwards to set the author.
 - A ticket, attachment, milestone, or wiki page that cannot be exported does not
   stop the export, but the command fails, names it, and records the export as
   incomplete in `state/export.yaml`. Preflight warns and `validate`

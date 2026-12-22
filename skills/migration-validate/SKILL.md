@@ -60,6 +60,8 @@ Read-only against both systems.
    - Missing content: fix the cause and rerun `migrate` (idempotent).
    - `look up issue #N: ...`: GitLab did not answer the lookup, so the issue is
      unverified, not missing. Fix the cause, then rerun `validate`.
+   - `look up GitLab user ...`: the same for a mapped user. Do not change the
+     mapping because of it.
    - Author warnings: rerun `patch`, then `validate`.
    - Owner not assigned (only with `assign_owners: true`): the owner cannot read the GitLab project, or somebody changed
      the assignee. Give the owner access and rerun `migrate`, or accept it.

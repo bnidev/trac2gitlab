@@ -8,6 +8,7 @@ import (
 	"io/fs"
 	"os"
 	"path/filepath"
+	"slices"
 	"sort"
 	"strings"
 	"time"
@@ -63,6 +64,14 @@ func (r *Report) Verdict() string {
 func (r *Report) fail(format string, args ...any) {
 	msg := fmt.Sprintf(format, args...)
 	r.Errors = append(r.Errors, msg)
+}
+
+// unverified fails for a user lookup GitLab did not answer: once, not for every
+// issue of that person.
+func (r *Report) unverified(err error) {
+	if msg := fmt.Sprintf("%v; who their issues belong to was not checked", err); !slices.Contains(r.Errors, msg) {
+		r.Errors = append(r.Errors, msg)
+	}
 }
 
 func (r *Report) warn(format string, args ...any) {
@@ -248,7 +257,11 @@ func checkIssueAuthor(report *Report, users *identity.Mapping, resolver *identit
 	if users == nil {
 		return
 	}
-	expected := importer.ResolveAuthor(users, resolver, ticket.Attributes.Reporter)
+	expected, err := importer.ResolveAuthor(users, resolver, ticket.Attributes.Reporter)
+	if err != nil {
+		report.unverified(err)
+		return
+	}
 	if expected == 0 {
 		return
 	}
@@ -266,7 +279,11 @@ func checkIssueOwner(report *Report, users *identity.Mapping, resolver *identity
 	}
 	expected := int64(0)
 	if users != nil {
-		expected = importer.ResolveAuthor(users, resolver, owner)
+		var err error
+		if expected, err = importer.ResolveAuthor(users, resolver, owner); err != nil {
+			report.unverified(err)
+			return
+		}
 	}
 	if expected != 0 && importer.IsAssigned(issue, expected) {
 		return

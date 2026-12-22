@@ -15,13 +15,18 @@ type Resolver struct {
 	client    *gitlab.Client
 	projectID any
 
-	mu      sync.Mutex
-	members map[string]int64
-	loaded  bool
+	mu         sync.Mutex
+	members    map[string]int64
+	membersErr error
+	loaded     bool
+	failed     map[string]error // by username
 }
 
+// NewResolver returns a resolver for one phase of a run. It remembers every
+// answer, also a failed lookup, so GitLab is asked only once for an author with
+// thousands of comments. The next phase or run makes a new resolver and asks again.
 func NewResolver(client *gitlab.Client, projectID any) *Resolver {
-	return &Resolver{client: client, projectID: projectID}
+	return &Resolver{client: client, projectID: projectID, failed: map[string]error{}}
 }
 
 // Resolve returns the GitLab user ID for username. An error wrapping
@@ -42,12 +47,16 @@ func (r *Resolver) Resolve(username string) (int64, error) {
 	if id, ok := r.members[strings.ToLower(username)]; ok {
 		return id, nil
 	}
+	if err := r.failed[username]; err != nil {
+		return 0, err
+	}
 
 	user, err := r.client.GetUserByUsername(username)
 	if errors.Is(err, gitlab.ErrUserNotFound) {
-		return 0, fmt.Errorf("gitlab user %q: %w", username, gitlab.ErrUserNotFound)
+		err = fmt.Errorf("gitlab user %q: %w", username, gitlab.ErrUserNotFound)
 	}
 	if err != nil {
+		r.failed[username] = err
 		return 0, err
 	}
 	r.members[strings.ToLower(username)] = user.ID
@@ -56,17 +65,18 @@ func (r *Resolver) Resolve(username string) (int64, error) {
 
 func (r *Resolver) loadMembers() error {
 	if r.loaded {
-		return nil
+		return r.membersErr
 	}
+	r.loaded = true
 	members, err := r.client.GetProjectMembers(r.projectID)
 	if err != nil {
-		return fmt.Errorf("list project members: %w", err)
+		r.membersErr = fmt.Errorf("list project members: %w", err)
+		return r.membersErr
 	}
 	r.members = make(map[string]int64, len(members))
 	for _, member := range members {
 		r.members[strings.ToLower(member.Username)] = member.ID
 	}
-	r.loaded = true
 	return nil
 }
 

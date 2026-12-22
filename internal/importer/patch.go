@@ -22,7 +22,8 @@ type AuthorPatchRow struct {
 	AuthorID int64  `json:"author_id"`
 }
 
-// BuildAuthorPatch resolves the author IDs recorded during import.
+// BuildAuthorPatch resolves the author IDs recorded during import. It fails when
+// GitLab does not answer a lookup: the script would silently lack those authors.
 func BuildAuthorPatch(cfg *config.Config, client *gitlab.Client) ([]AuthorPatchRow, []string, error) {
 	users, err := identity.LoadFile(cfg.ImportOptions.UsersFile)
 	if err != nil {
@@ -44,7 +45,10 @@ func BuildAuthorPatch(cfg *config.Config, client *gitlab.Client) ([]AuthorPatchR
 	}
 	noteMap.forTarget(TargetKey(project))
 	for _, record := range noteMap.Notes {
-		authorID := ResolveAuthor(users, resolver, record.Author)
+		authorID, err := ResolveAuthor(users, resolver, record.Author)
+		if err != nil {
+			return nil, nil, err
+		}
 		if authorID == 0 {
 			authorID = record.AuthorID
 		}
@@ -67,7 +71,10 @@ func BuildAuthorPatch(cfg *config.Config, client *gitlab.Client) ([]AuthorPatchR
 		if strings.TrimSpace(ticket.Attributes.Reporter) == "" {
 			continue
 		}
-		authorID := ResolveAuthor(users, resolver, ticket.Attributes.Reporter)
+		authorID, err := ResolveAuthor(users, resolver, ticket.Attributes.Reporter)
+		if err != nil {
+			return nil, nil, err
+		}
 		if authorID == 0 {
 			unresolved = append(unresolved, fmt.Sprintf("issue #%d (%s)", ticket.ID, ticket.Attributes.Reporter))
 			continue
