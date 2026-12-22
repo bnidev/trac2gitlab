@@ -76,7 +76,8 @@ the Git commit. Skip this step if you do not need them.
 
 1. Convert the repository to Git with a tool of your choice.
 2. Push it to the GitLab project with its commits unchanged. Rewriting them
-   gives them other hashes.
+   gives them other hashes. Push before you import the tickets: a later push can
+   [close open issues](migration-flow.md#adding-the-changeset-mapping-later).
 3. Save the list of old and new hashes as
    `projects/my-project/mappings/hg-changesets.json`. See
    [Changeset mapping](configuration.md#changeset-mapping) for the format and an

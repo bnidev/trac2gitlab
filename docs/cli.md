@@ -28,8 +28,9 @@ target issue count, content in the target that would be overwritten (issues,
 milestones, wiki pages), Trac wiki pages that would become the same GitLab page,
 an incomplete export, unresolved identities, mapped GitLab usernames that do
 not exist, and mapped Git commits that the imported text links to but the project
-does not have. It looks up at most 500 commits and says so when there are more. Preflight names every username GitLab does not know, as a warning; if
-the lookup itself fails, it says so instead. Exits non-zero on `BLOCKED` or
+does not have. It looks up at most 500 commits and says so when there are more.
+Preflight names every username GitLab does not know, as a warning; if the lookup
+itself fails, it says so instead. Exits non-zero on `BLOCKED` or
 `NOT READY`.
 
 ## `export`

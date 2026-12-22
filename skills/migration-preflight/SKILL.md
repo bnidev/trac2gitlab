@@ -63,7 +63,10 @@ cannot preserve them, the migration must not start. There is no
      GitLab project first, or to turn the setting off; do not decide it yourself.
    - A `Git commits` warning names commits from `mappings/hg-changesets.json` that
      the GitLab project does not have. Ask the user to push the converted
-     repository first, or to correct the mapping: links to them lead nowhere.
+     repository first, or to correct the mapping: links to them lead nowhere. If
+     the issues are already imported, the user must first turn off "Auto-close
+     referenced issues on default branch" in the GitLab project. Otherwise the
+     push closes open issues that a commit message names.
    - Never invent a GitLab user.
    - Record the decision.
 

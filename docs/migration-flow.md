@@ -98,13 +98,17 @@ add `--json` for agents/UI.
 [Changeset comments](limitations.md#changeset-comments) without a Git commit are
 left out. To import them after a first Execute:
 
-1. Push the converted repository and save
+1. Turn off "Auto-close referenced issues on default branch" in the GitLab
+   project, under Settings > Repository > Branch defaults. Otherwise the push
+   closes open issues that an old commit message names, such as `fixes #14`.
+2. Push the converted repository and save
    [`mappings/hg-changesets.json`](configuration.md#changeset-mapping).
-2. Run `discover --write-users mappings/users.yaml` again. People who only wrote
+3. Run `discover --write-users mappings/users.yaml` again. People who only wrote
    commits can be new authors.
-3. Run `preflight`. It warns about mapped commits that the project does not have.
-4. Run `migrate --execute` again. It adds only the missing comments.
-5. Run `patch` again for their authors, then `validate`.
+4. Run `preflight`. It warns about mapped commits that the project does not have.
+5. Run `migrate --execute` again. It adds only the missing comments.
+6. Run `patch` again for their authors, then `validate`. You can turn
+   the setting from step 1 on again.
 
 ## Author patch
 
