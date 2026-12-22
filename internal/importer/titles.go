@@ -16,7 +16,7 @@ import (
 const maxTitle = 255
 
 func issueTitle(refs *references.Refs, summary string) string {
-	return strings.TrimSpace(refs.Rewrite(summary))
+	return strings.TrimSpace(refs.RewriteTitle(summary))
 }
 
 // shortTitle cuts a title GitLab would refuse. The caller keeps the full one.

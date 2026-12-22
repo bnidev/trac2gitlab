@@ -4,6 +4,7 @@ import (
 	"io"
 	"log/slog"
 	"net"
+	"strings"
 	"testing"
 
 	"github.com/bnidev/trac2gitlab/internal/app"
@@ -33,5 +34,18 @@ func TestWizardStarts(t *testing.T) {
 	}
 	if opened {
 		t.Fatal("opened a browser although the port is in use")
+	}
+}
+
+func TestServeHelpDescribesTheWizard(t *testing.T) {
+	var out strings.Builder
+	cmd := serveCmd(&app.AppContext{})
+	cmd.SetOut(&out)
+	cmd.SetArgs([]string{"--help"})
+	if err := cmd.Execute(); err != nil {
+		t.Fatal(err)
+	}
+	if help := out.String(); !strings.Contains(help, "migration wizard") || strings.Contains(help, "read-only") {
+		t.Errorf("serve --help does not describe the wizard:\n%s", help)
 	}
 }

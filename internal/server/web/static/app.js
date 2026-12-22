@@ -181,6 +181,7 @@ const app = {
   preflight: null,
   users: null,
   status: null,
+  validation: null,
   job: null,
   tested: {trac: null, gitlab: null},
   patchApply: false,
@@ -215,7 +216,8 @@ function stepState(c = app) {
     // The last real run ended with errors, or was cut off.
     executeProblem: !realRan || (c.job?.kind === "execute" && c.job.status !== "failed") ? "" :
       real.Status === "failed" ? "Finished with errors" : real.Status === "running" && c.job?.status !== "running" ? "Interrupted" : "",
-    finish: !!p.hasValidation && kindOf(p.validationVerdict) !== "fail",
+    // An incomplete export after a passed validation makes that result stale.
+    finish: !!p.hasValidation && !p.exportProblem && kindOf(p.validationVerdict) !== "fail",
     finishProblem: p.hasValidation && kindOf(p.validationVerdict) === "fail" && !(c.job?.kind === "validate" && c.job.status !== "failed") ? "Validation failed" : "",
     preflightOk: pre === "ok" || pre === "warn",
     preflightKind: c.preflight?.exists ? pre : "",
@@ -241,9 +243,18 @@ function stepVisual(st, s, c = app) {
 }
 
 // The step a project stopped at: the first one not done. Home and Open both use it.
+// A warning the user moved past, by running a later step, does not hold it back,
+// and an unfinished Execute never goes back to Dry-run.
 function currentStep(c = app) {
   const st = stepState(c);
-  const i = STEPS.findIndex(s => stepVisual(st, s, c).state !== "done");
+  const ran = Object.keys(c.status?.Phases || {}).length > 0 || ["dry-run", "execute"].includes(c.job?.kind);
+  const accepted = {identities: (ran || c.preflight?.exists) && !c.users?.newAuthors, preflight: ran};
+  const executing = !!st.executeProblem || (c.job?.kind === "execute" && c.job.status === "running");
+  const i = STEPS.findIndex(s => {
+    if (s.id === "dryrun" && executing) return false;
+    const {state} = stepVisual(st, s, c);
+    return state !== "done" && !(state === "warn" && accepted[s.id]);
+  });
   const step = i < 0 ? STEPS.length - 1 : i;
   return {step, kind: i < 0 ? "ok" : stepVisual(st, STEPS[step], c).state};
 }
@@ -267,6 +278,7 @@ function renderSteps() {
     nav.appendChild(b);
   });
   applyPrimaries(st);
+  renderValidationBanner(st);
   const cur = nav.querySelector(".current");
   if (cur && nav.scrollWidth > nav.clientWidth) cur.scrollIntoView({inline: "center", block: "nearest"});
 }
@@ -353,6 +365,7 @@ async function projectOverview(p) {
   if (p.hasValidation) {
     kind = kindOf(p.validationVerdict);
     status = kind === "fail" ? "Validation failed" : kind === "warn" ? "Validated with warnings" : "Validated";
+    if (kind !== "fail" && p.exportProblem) { kind = "fail"; status = "Export incomplete"; }
   }
   if (job && job.status === "running") { status = titleCase(job.kind) + " running"; kind = "run"; }
   else if (job && job.status === "failed") { status = titleCase(job.kind) + " failed"; kind = "fail"; }
@@ -368,7 +381,7 @@ async function renderHome() {
   }
   const rows = await Promise.all(app.projects.map(projectOverview));
   const count = k => rows.filter(r => r.kind === k).length;
-  $("homeStats").innerHTML = [[rows.length, rows.length === 1 ? "project" : "projects"], [count("warn") + count("fail"), "need attention"], [count("run"), "running"], [rows.filter(r => r.p.hasValidation && kindOf(r.p.validationVerdict) !== "fail").length, "validated"]]
+  $("homeStats").innerHTML = [[rows.length, rows.length === 1 ? "project" : "projects"], [count("warn") + count("fail"), "need attention"], [count("run"), "running"], [rows.filter(r => r.p.hasValidation && !r.p.exportProblem && kindOf(r.p.validationVerdict) !== "fail").length, "validated"]]
     .map(([n, l]) => "<div><b>" + n + "</b>" + l + "</div>").join("");
   body.innerHTML = rows.map(r => {
     const segs = STEPS.map((s, i) => '<i class="' + (i < r.step ? "done" : i === r.step ? (r.kind || "") : "") + '"></i>').join("");
@@ -713,7 +726,13 @@ async function loadUsers() {
     else if (un) setBanner($("usersVerdict"), "warn", un + " of " + app.users.users.length + " authors unresolved", "Type their GitLab usernames in the table and press Validate, or leave a field empty to keep the “Originally by” footer.");
     else setBanner($("usersVerdict"), "ok", "All " + app.users.users.length + " authors mapped", "Press Validate to confirm they exist in GitLab.");
   }
+  // The table can reload while someone types in it, when an export ends. Their
+  // text is in the draft; put the caret back too.
+  const el = document.activeElement, key = el?.dataset?.user;
+  const caret = key === undefined ? null : [el.selectionStart, el.selectionEnd];
   renderUsers();
+  const input = caret && document.querySelector('#users [data-user="' + CSS.escape(key) + '"]');
+  if (input) { input.focus({preventScroll: true}); input.setSelectionRange(...caret); }
 }
 
 async function runDiscover() {
@@ -923,6 +942,8 @@ async function pollJob() {
   renderJob();
   if (!app.job || app.job.exists === false || app.job.status !== "running") {
     await refreshStatus();
+    // The mapping, for the count of new authors. Unsaved edits stay.
+    if (app.job?.kind === "export") await loadUsers().catch(() => {});
     if (app.job?.kind === "export" && app.job.status === "completed") {
       await refreshWiki().catch(() => {});
       await loadExportCounts();
@@ -1081,8 +1102,19 @@ async function loadPatch() {
 }
 
 async function loadValidation() {
-  const val = await apiJSON("/api/validation");
+  const val = app.validation = await apiJSON("/api/validation");
   $("validation").textContent = val.exists ? val.raw : "No reports/validation.md yet.";
+  renderValidationBanner();
+}
+
+function renderValidationBanner(st = stepState()) {
+  const val = app.validation;
+  if (!val) return;
+  if (val.exists && st.exportProblem) {
+    setBanner($("valBanner"), "fail", "Not validated: the last export is incomplete",
+      "What is missing was not compared. Run the export again, then Execute and validate. " + st.exportProblem);
+    return;
+  }
   const k = val.exists ? kindOf(val.verdict) : "";
   setBanner($("valBanner"), k, val.exists ? "Validation: " + (val.verdict || "report ready") : "Validation not run",
     val.exists ? {ok: "Source and target match.", warn: "Target matches with warnings. Review them in reports/validation.md.", fail: "Source and target differ. See reports/validation.md."}[k] || "See reports/validation.md." : "Run the patch, then validate to compare the export with GitLab.");
@@ -1266,6 +1298,7 @@ async function select(name, step, how = "push") {
   app.tested = {trac: null, gitlab: null};
   app.job = null;
   app.exportSum = null;
+  app.validation = null;
   resetWiki();
   app.usersDraft = {};
   app.matchTouched = false;

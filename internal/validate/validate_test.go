@@ -1,6 +1,9 @@
 package validate
 
 import (
+	"io"
+	"net/http"
+	"net/http/httptest"
 	"os"
 	"path/filepath"
 	"strings"
@@ -9,7 +12,9 @@ import (
 
 	"github.com/bnidev/trac2gitlab/internal/config"
 	"github.com/bnidev/trac2gitlab/internal/exporter"
+	"github.com/bnidev/trac2gitlab/internal/identity"
 	"github.com/bnidev/trac2gitlab/internal/importer"
+	"github.com/bnidev/trac2gitlab/internal/state"
 	"github.com/bnidev/trac2gitlab/pkg/gitlab"
 	"github.com/bnidev/trac2gitlab/pkg/trac"
 )
@@ -197,5 +202,134 @@ func TestLoadConversion(t *testing.T) {
 	}
 	if r.Conversion == nil || r.Conversion.Warnings != 2 || len(r.Warnings) != 0 {
 		t.Errorf("with file: conversion=%+v warnings=%v", r.Conversion, r.Warnings)
+	}
+}
+
+func TestCheckIssueOwner(t *testing.T) {
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		w.Header().Set("Content-Type", "application/json")
+		_, _ = w.Write([]byte(`[{"id":5,"username":"bob.gl"}]`)) // the project members
+	}))
+	t.Cleanup(srv.Close)
+	cfg := &config.Config{}
+	cfg.GitLab.BaseURL, cfg.GitLab.APIPath = srv.URL, "/api/v4"
+	client, err := gitlab.NewGitLabClient(cfg)
+	if err != nil {
+		t.Fatal(err)
+	}
+	users, err := identity.Parse([]byte("users:\n  bob:\n    trac_username: bob\n    gitlab: bob.gl\n"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, tc := range []struct {
+		name, owner, description string
+		assignee                 int64
+		assign                   bool
+		want                     string
+	}{
+		{"assigned", "bob", "text", 5, true, ""},
+		{"unmapped, named", "dora", "text\n\n---\n_Originally owned by dora_", 0, true, ""},
+		{"no owner", "< default >", "text", 0, true, ""},
+		{"mapped, only named", "bob", "text\n\n---\n_Originally owned by bob_", 0, true, "not assigned to the Trac owner bob"},
+		{"off: mapped, only named", "bob", "text\n\n---\n_Originally owned by bob_", 0, false, ""},
+		{"off: assigned in GitLab", "bob", "text", 5, false, ""},
+		{"off: mapped, lost", "bob", "text", 0, false, "does not keep the Trac owner bob"},
+		{"mapped, lost", "bob", "text", 8, true, "does not keep the Trac owner bob"},
+		{"unmapped, lost", "dora", "text", 0, true, "does not keep the Trac owner dora"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			ticket := importer.IssueRaw{ID: 1}
+			ticket.Attributes.Owner = tc.owner
+			issue := &gitlab.Issue{Description: tc.description}
+			if tc.assignee != 0 {
+				issue.Assignees = []*gitlab.IssueAssignee{{ID: tc.assignee}}
+			}
+			report := &Report{}
+			checkIssueOwner(report, users, identity.NewResolver(client, 5), issue, ticket, tc.assign)
+			if got := strings.Join(report.Warnings, "\n"); (tc.want == "") != (got == "") || !strings.Contains(got, tc.want) {
+				t.Fatalf("warnings %q, want %q", got, tc.want)
+			}
+		})
+	}
+}
+
+func TestRunIncompleteExport(t *testing.T) {
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "application/json")
+		body := `[]`
+		switch r.URL.Path {
+		case "/api/v4/projects/1":
+			body = `{"id":1,"path_with_namespace":"g/p"}`
+		case "/api/v4/projects/1/issues/1":
+			body = `{"id":1,"iid":1,"state":"opened","created_at":"2022-01-01T10:00:00Z"}`
+		}
+		_, _ = io.WriteString(w, body)
+	}))
+	t.Cleanup(srv.Close)
+
+	tests := []struct {
+		name      string
+		record    *state.Export // nil: exported before exports were recorded
+		noTickets bool
+		verdict   string
+		want      string // in the report
+	}{
+		{name: "no record", verdict: "PASS"},
+		{name: "completed", record: &state.Export{Status: state.StatusCompleted}, verdict: "PASS"},
+		{
+			name:    "failed",
+			record:  &state.Export{Status: state.StatusFailed, Error: "export tickets: 1 not exported: ticket #9\nexport wiki: boom"},
+			verdict: "FAIL",
+			want:    "export tickets: 1 not exported: ticket #9; export wiki: boom\n",
+		},
+		{name: "interrupted", record: &state.Export{Status: state.StatusRunning}, verdict: "FAIL", want: "the export was interrupted"},
+		{
+			name:      "failed before the first ticket",
+			record:    &state.Export{Status: state.StatusFailed, Error: "failed to get ticket IDs"},
+			noTickets: true,
+			verdict:   "FAIL",
+			want:      "failed to get ticket IDs",
+		},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			dir := t.TempDir()
+			cfg := &config.Config{ProjectDir: dir}
+			cfg.GitLab.BaseURL, cfg.GitLab.APIPath, cfg.GitLab.ProjectID = srv.URL, "/api/v4", 1
+			cfg.ExportOptions.ExportDir = filepath.Join(dir, "data")
+			if err := os.MkdirAll(filepath.Join(dir, "data", "wiki"), 0o755); err != nil {
+				t.Fatal(err)
+			}
+			if !tt.noTickets {
+				if err := os.MkdirAll(filepath.Join(dir, "data", "tickets"), 0o755); err != nil {
+					t.Fatal(err)
+				}
+				ticket := `{"ID":1,"TimeCreated":"2022-01-01T10:00:00Z","Attributes":{"status":"new"}}`
+				if err := os.WriteFile(filepath.Join(dir, "data", "tickets", "ticket-1.json"), []byte(ticket), 0o644); err != nil {
+					t.Fatal(err)
+				}
+			}
+			var none exporter.ConversionWarnings
+			if _, err := none.Write(cfg.ExportOptions.ExportDir); err != nil {
+				t.Fatal(err)
+			}
+			if tt.record != nil {
+				if err := state.SaveExport(dir, *tt.record); err != nil {
+					t.Fatal(err)
+				}
+			}
+			client, err := gitlab.NewGitLabClient(cfg)
+			if err != nil {
+				t.Fatal(err)
+			}
+			report, err := Run(client, cfg)
+			if err != nil {
+				t.Fatal(err)
+			}
+			md := report.Markdown("proj")
+			if report.Verdict() != tt.verdict || !strings.Contains(md, tt.want) {
+				t.Errorf("verdict = %s, want %s with %q:\n%s", report.Verdict(), tt.verdict, tt.want, md)
+			}
+		})
 	}
 }

@@ -14,7 +14,10 @@ import (
 )
 
 type Options struct {
-	Enabled        bool
+	Enabled bool
+	// Tickets are the exported ticket IDs. The importer keeps the ID as the
+	// issue number, so each maps to itself unless TicketsFile says otherwise.
+	Tickets        []int64
 	TicketsFile    string
 	ChangesetsFile string
 	WikiFile       string
@@ -57,6 +60,9 @@ func Load(opts Options) (*Refs, error) {
 	}
 	if !opts.Enabled {
 		return r, nil
+	}
+	for _, id := range opts.Tickets {
+		r.tickets[id] = id
 	}
 	if err := loadTickets(opts.TicketsFile, r.tickets); err != nil {
 		return nil, fmt.Errorf("load ticket mapping: %w", err)
@@ -137,14 +143,41 @@ func (r *Refs) Rewrite(text string) string {
 	if r == nil || !r.enabled || text == "" {
 		return text
 	}
-	return utils.OutsideCode(text, r.rewriteText)
+	return utils.OutsideCode(text, func(s string) string {
+		return r.rewriteText(r.rewriteTickets(s, true))
+	})
+}
+
+// RewriteTitle is Rewrite for an issue title, which cannot hold links to a
+// ticket or comment: only ticket:N on its own becomes #N.
+func (r *Refs) RewriteTitle(text string) string {
+	if r == nil || !r.enabled || text == "" {
+		return text
+	}
+	return utils.OutsideCode(text, func(s string) string {
+		return r.rewriteText(r.rewriteTickets(s, false))
+	})
+}
+
+// RewriteTickets rewrites only the ticket and comment references of text.
+func (r *Refs) RewriteTickets(text string) string {
+	if r == nil || !r.enabled || text == "" {
+		return text
+	}
+	return utils.OutsideCode(text, func(s string) string { return r.rewriteTickets(s, true) })
 }
 
 var (
-	ticketBracketRe  = regexp.MustCompile(`(?i)\[ticket:#?(\d+)\]`)
-	ticketPrefixRe   = regexp.MustCompile(`(?i)\bticket:#?(\d+)\b`)
+	// [label](ticket:N.md) is what the export makes of [[ticket:N|label]].
+	ticketMdLinkRe = regexp.MustCompile(`(?i)\[([^\]\n]+)\]\(((?:comment:(\d+):)?ticket:#?(\d+))\.md\)`)
+	// Link targets, URLs and macros the export kept are never rewritten.
+	ticketSkipRe    = regexp.MustCompile(`(?i)\]\([^)\n]*\)|https?://[^\s<>"]+|\[\[[^\]\n]*\]\]`)
+	ticketBracketRe = regexp.MustCompile(`(?i)\[(?:comment:(\d+):)?ticket:#?(\d+)(?:[ \t]+([^\]\n]+))?\]`)
+	// The last group is text that makes it another kind of reference, such as
+	// ticket:3:file.png, ticket:1-3 or ticket:1,2.
+	ticketPlainRe    = regexp.MustCompile(`(?i)(\A|[^\w:/!])(?:comment:(\d+):)?ticket:#?(\d+)(\w|:\S|[-,]\d)?`)
 	ticketRawRe      = regexp.MustCompile(`(\A|[^A-Za-z0-9_/&#])#(\d+)\b`)
-	ticketMarkerRe   = regexp.MustCompile("\x00T(\\d+)\x00")
+	ticketKeptRe     = regexp.MustCompile("\x00T(\\d+)\x00")
 	changesetBracket = regexp.MustCompile(`(?i)\[changeset:([0-9a-f]{6,40})\]`)
 	changesetRe      = regexp.MustCompile(`(?i)\bchangeset:([0-9a-f]{6,40})\b`)
 	bracketHashRe    = regexp.MustCompile(`\[([0-9a-f]{6,40})\]`)
@@ -153,34 +186,87 @@ var (
 	wikiBracketRe    = regexp.MustCompile(`(?i)\[wiki:([^\]]+)\]`)
 	wikiPrefixRe     = regexp.MustCompile(`(?i)\bwiki:([^\s\]]+)`)
 	wikiMdLinkRe     = regexp.MustCompile(`\[([^\]]+)\]\(([^)]+)\.md\)`)
+	// The export writes a quoted page name as [Label](<Page Name.md#section>).
+	wikiAngleLinkRe = regexp.MustCompile(`\]\(<([^<>\n]+?)\.md(?:#([^<>\n]*))?>\)`)
+	// [wiki:"Page Name" Label] or wiki:"Page Name".
+	wikiQuotedRe = regexp.MustCompile(`(?i)\[wiki:("[^"\n]+"|'[^'\n]+')(?:\s+([^\]]+))?\]|\bwiki:("[^"\n]+"|'[^'\n]+')`)
 )
 
-func (r *Refs) rewriteText(text string) string {
-	// Replace explicit ticket forms first, using a marker so the raw # pass
-	// cannot rewrite an already-rewritten ID a second time.
-	text = ticketBracketRe.ReplaceAllStringFunc(text, func(m string) string {
-		id := ticketBracketRe.FindStringSubmatch(m)[1]
-		if iid, ok := r.ticketIID(id); ok {
-			return marker(iid)
+// rewriteTickets rewrites ticket:N as #N and comment:N:ticket:M as a link to
+// the issue. The note itself is not known here: descriptions are imported
+// before any comment. Tickets without a mapping stay as text. links allows
+// Markdown links; without it only references that become #N are rewritten.
+func (r *Refs) rewriteTickets(text string, links bool) string {
+	// Finished text is kept aside, so no later pattern can change it again.
+	var kept []string
+	keep := func(s string) string {
+		kept = append(kept, s)
+		return fmt.Sprintf("\x00T%d\x00", len(kept)-1)
+	}
+	rewrite := func(m, comment, ticket, label string) string {
+		iid, ok := r.ticketIID(ticket)
+		if !ok || (!links && (comment != "" || label != "")) {
+			return keep(m)
 		}
-		return m
+		ref := fmt.Sprintf("#%d", iid)
+		if comment == "" && label == "" {
+			return keep(ref)
+		}
+		if comment != "" {
+			ref = fmt.Sprintf("comment %s of %s", comment, ref)
+		}
+		if r.baseURL == "" || r.projectPath == "" {
+			if label != "" {
+				ref = fmt.Sprintf("%s (%s)", label, ref)
+			}
+			return keep(ref)
+		}
+		if label != "" {
+			ref = label
+		}
+		return keep(fmt.Sprintf("[%s](%s/%s/-/issues/%d)", ref, r.baseURL, r.projectPath, iid))
+	}
+
+	text = ticketMdLinkRe.ReplaceAllStringFunc(text, func(m string) string {
+		sub := ticketMdLinkRe.FindStringSubmatch(m)
+		label := sub[1]
+		if label == sub[2] { // [[ticket:N]], without a label of its own
+			label = ""
+		}
+		return rewrite(m, sub[3], sub[4], label)
 	})
-	text = ticketPrefixRe.ReplaceAllStringFunc(text, func(m string) string {
-		id := ticketPrefixRe.FindStringSubmatch(m)[1]
-		if iid, ok := r.ticketIID(id); ok {
-			return marker(iid)
+	text = ticketSkipRe.ReplaceAllStringFunc(text, keep)
+	text = ticketBracketRe.ReplaceAllStringFunc(text, func(m string) string {
+		sub := ticketBracketRe.FindStringSubmatch(m)
+		return rewrite(m, sub[1], sub[2], strings.TrimSpace(sub[3]))
+	})
+	text = ticketPlainRe.ReplaceAllStringFunc(text, func(m string) string {
+		sub := ticketPlainRe.FindStringSubmatch(m)
+		if sub[4] != "" {
+			return m
 		}
-		return m
+		return sub[1] + rewrite(strings.TrimPrefix(m, sub[1]), sub[2], sub[3], "")
 	})
 	text = ticketRawRe.ReplaceAllStringFunc(text, func(m string) string {
 		sub := ticketRawRe.FindStringSubmatch(m)
 		if iid, ok := r.ticketIID(sub[2]); ok {
-			return sub[1] + marker(iid)
+			return sub[1] + keep(fmt.Sprintf("#%d", iid))
 		}
 		return m
 	})
-	text = ticketMarkerRe.ReplaceAllString(text, "#$1")
 
+	// Kept text can hold other kept text, such as a reference inside a macro.
+	var restore func(string) string
+	restore = func(s string) string {
+		return ticketKeptRe.ReplaceAllStringFunc(s, func(m string) string {
+			i, _ := strconv.Atoi(ticketKeptRe.FindStringSubmatch(m)[1])
+			return restore(kept[i])
+		})
+	}
+	return restore(text)
+}
+
+func (r *Refs) rewriteText(text string) string {
 	// Protect generated links so later patterns cannot rewrite them again.
 	var links []string
 	protect := func(link string) string {
@@ -215,6 +301,26 @@ func (r *Refs) rewriteText(text string) string {
 		return links[idx]
 	})
 
+	text = wikiQuotedRe.ReplaceAllStringFunc(text, func(m string) string {
+		sub := wikiQuotedRe.FindStringSubmatch(m)
+		quoted, label := sub[1]+sub[3], sub[2]
+		target := quoted[1 : len(quoted)-1]
+		if label == "" {
+			label = target
+		}
+		page, section, _ := strings.Cut(target, "#")
+		if link, ok := r.wikiSectionURL(page, section); ok {
+			return fmt.Sprintf("[%s](%s)", label, link)
+		}
+		return m
+	})
+	text = wikiAngleLinkRe.ReplaceAllStringFunc(text, func(m string) string {
+		sub := wikiAngleLinkRe.FindStringSubmatch(m)
+		if link, ok := r.wikiSectionURL(sub[1], sub[2]); ok {
+			return "](" + link + ")"
+		}
+		return m
+	})
 	text = wikiLabelRe.ReplaceAllStringFunc(text, func(m string) string {
 		sub := wikiLabelRe.FindStringSubmatch(m)
 		if url, ok := r.wikiURL(sub[1]); ok {
@@ -257,6 +363,16 @@ func (r *Refs) wikiURL(page string) (string, bool) {
 	return fmt.Sprintf("%s/%s/-/wikis/%s", r.baseURL, r.projectPath, slug), true
 }
 
+// wikiSectionURL is wikiURL for a page and an optional section of it, escaped
+// so the result is a valid link target.
+func (r *Refs) wikiSectionURL(page, section string) (string, bool) {
+	link, ok := r.wikiURL(page)
+	if ok && section != "" {
+		link += "#" + url.PathEscape(section)
+	}
+	return link, ok
+}
+
 func normalizePage(page string) string {
 	return strings.ToLower(strings.TrimSpace(page))
 }
@@ -274,10 +390,6 @@ func escapeSlug(slug string) string {
 		parts[i] = url.PathEscape(part)
 	}
 	return strings.Join(parts, "/")
-}
-
-func marker(iid int64) string {
-	return "\x00T" + strconv.FormatInt(iid, 10) + "\x00"
 }
 
 func (r *Refs) ticketIID(id string) (int64, bool) {

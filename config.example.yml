@@ -21,6 +21,7 @@ import_options:
     import_attachments: true
     import_wiki: true
     users_file: mappings/users.yaml
+    assign_owners: false
 
 references:
     enabled: true

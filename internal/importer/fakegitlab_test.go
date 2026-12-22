@@ -13,6 +13,7 @@ import (
 type fakeNote struct {
 	ID        int64     `json:"id"`
 	Body      string    `json:"body"`
+	System    bool      `json:"system"`
 	CreatedAt time.Time `json:"created_at"`
 }
 
@@ -24,8 +25,11 @@ type fakeTarget struct {
 	milestoneState string
 	issue          map[string]any
 	uploads        int
+	notePuts       int
 	updates        int              // PUT requests for the issue
 	events         []map[string]any // closed and reopened in GitLab
+	users          map[string]int64 // GitLab usernames
+	canRead        map[int64]bool   // users who can read the project
 }
 
 func (f *fakeTarget) mux() *http.ServeMux {
@@ -58,6 +62,18 @@ func (f *fakeTarget) mux() *http.ServeMux {
 				f.issue[key] = strings.TrimSpace(in[key].(string))
 			}
 		}
+		// GitLab answers with success and leaves out who cannot read the project.
+		if ids, _ := in["assignee_ids"].([]any); len(ids) == 1 {
+			id := int64(ids[0].(float64))
+			if f.canRead[id] {
+				f.issue["assignees"] = []any{map[string]any{"id": id}}
+				for name, user := range f.users {
+					if user == id {
+						f.notes = append(f.notes, fakeNote{ID: 100, Body: "assigned to @" + name, System: true})
+					}
+				}
+			}
+		}
 		if event := in["state_event"]; event != nil {
 			f.issue["state"] = map[any]string{"close": "closed", "reopen": "opened"}[event]
 			// GitLab takes closed_at from updated_at.
@@ -70,6 +86,14 @@ func (f *fakeTarget) mux() *http.ServeMux {
 	mux := http.NewServeMux()
 	mux.HandleFunc("GET /api/v4/projects/1", func(w http.ResponseWriter, _ *http.Request) {
 		reply(w, map[string]any{"id": 1, "created_at": "2024-01-01T00:00:00Z"})
+	})
+	mux.HandleFunc("GET /api/v4/projects/1/members/all", func(w http.ResponseWriter, _ *http.Request) { reply(w, []any{}) })
+	mux.HandleFunc("GET /api/v4/users", func(w http.ResponseWriter, r *http.Request) {
+		found := []any{}
+		if id, ok := f.users[r.URL.Query().Get("username")]; ok {
+			found = append(found, map[string]any{"id": id, "username": r.URL.Query().Get("username")})
+		}
+		reply(w, found)
 	})
 	mux.HandleFunc("GET /api/v4/projects/1/milestones", func(w http.ResponseWriter, _ *http.Request) { reply(w, []any{milestone()}) })
 	mux.HandleFunc("PUT /api/v4/projects/1/milestones/7", func(w http.ResponseWriter, r *http.Request) {
@@ -124,6 +148,7 @@ func (f *fakeTarget) mux() *http.ServeMux {
 	})
 	mux.HandleFunc("PUT /api/v4/projects/1/issues/1/notes/1", func(w http.ResponseWriter, r *http.Request) {
 		_ = json.NewDecoder(r.Body).Decode(&f.notes[0])
+		f.notePuts++
 		reply(w, f.notes[0])
 	})
 	return mux

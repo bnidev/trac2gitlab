@@ -71,7 +71,7 @@ func Run(cfg *config.Config) (*Result, error) {
 		}
 		result.Tickets++
 		add(ticket.Attributes.Reporter, func(a *Author) { a.Tickets++ })
-		add(ticket.Attributes.Owner, func(a *Author) { a.Owned++ })
+		add(ticket.Owner(), func(a *Author) { a.Owned++ })
 		result.Attachments += len(ticket.Attachments)
 		for _, attachment := range ticket.Attachments {
 			add(attachment.Author, func(a *Author) { a.Attachments++ })

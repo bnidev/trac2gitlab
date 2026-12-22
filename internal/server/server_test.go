@@ -197,12 +197,14 @@ func TestConnectEndpoints(t *testing.T) {
 }
 
 func TestExecuteGate(t *testing.T) {
+	clearGitLabEnv(t)
+	url, release := holdingGitLab(t)
 	root := t.TempDir()
 	dir := filepath.Join(root, "demo")
 	if err := os.MkdirAll(filepath.Join(dir, "reports"), 0755); err != nil {
 		t.Fatal(err)
 	}
-	if err := os.WriteFile(filepath.Join(dir, "migration.yaml"), []byte("general:\n  log_level: info\n"), 0644); err != nil {
+	if err := os.WriteFile(filepath.Join(dir, "migration.yaml"), []byte("gitlab:\n  base_url: "+url+"\n  project: g/p\n"), 0644); err != nil {
 		t.Fatal(err)
 	}
 	srv, err := New(root, nil)
@@ -246,6 +248,8 @@ func TestExecuteGate(t *testing.T) {
 	if job["status"] != "running" || job["kind"] != "execute" {
 		t.Fatalf("expected running execute job, got %v", job)
 	}
+	release()
+	waitForJob(t, srv, dir)
 }
 
 func TestJobsConflictAndCompletion(t *testing.T) {
