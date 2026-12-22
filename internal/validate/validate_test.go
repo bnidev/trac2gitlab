@@ -1,6 +1,8 @@
 package validate
 
 import (
+	"os"
+	"path/filepath"
 	"strings"
 	"testing"
 	"time"
@@ -168,6 +170,22 @@ func TestLoadConversion(t *testing.T) {
 		t.Errorf("missing file: conversion=%v warnings=%v", r.Conversion, r.Warnings)
 	}
 
+	// Kept references are listed without the file too.
+	ticket := filepath.Join(cfg.ExportOptions.ExportDir, "tickets", "ticket-1.json")
+	if err := os.MkdirAll(filepath.Dir(ticket), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(ticket, []byte(`{"ID":1,"Attributes":{"description":"[[Image(gone.png)]]"}}`), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	r = &Report{}
+	if err := loadConversion(r, cfg); err != nil {
+		t.Fatal(err)
+	}
+	if r.Conversion == nil || r.Conversion.Warnings != 1 || len(r.Warnings) != 1 {
+		t.Errorf("missing file, kept reference: conversion=%+v warnings=%v", r.Conversion, r.Warnings)
+	}
+
 	var c exporter.ConversionWarnings
 	c.Add(trac.ConversionWarning{Ticket: 1, Field: trac.FieldDescription, Message: "m"})
 	if _, err := c.Write(cfg.ExportOptions.ExportDir); err != nil {
@@ -177,7 +195,7 @@ func TestLoadConversion(t *testing.T) {
 	if err := loadConversion(r, cfg); err != nil {
 		t.Fatal(err)
 	}
-	if r.Conversion == nil || r.Conversion.Warnings != 1 || len(r.Warnings) != 0 {
+	if r.Conversion == nil || r.Conversion.Warnings != 2 || len(r.Warnings) != 0 {
 		t.Errorf("with file: conversion=%+v warnings=%v", r.Conversion, r.Warnings)
 	}
 }

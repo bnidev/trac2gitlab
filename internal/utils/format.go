@@ -49,6 +49,7 @@ func ConvertTracToMarkdown(input string) (string, []string) {
 		return code.keep("`" + span + "`")
 	})
 
+	warnMacros(input, code.restore, warn)
 	input = convertHeadings(input, warn)
 
 	// Font styles
@@ -124,6 +125,7 @@ var (
 	// {{{#!name args}}} opening a block, on one line or with #!name on the next.
 	reWrapperOpen   = regexp.MustCompile(`^\s*{{{\s*#!(\w+)((?:\s.*)?)$`)
 	reProcessorLine = regexp.MustCompile(`^\s*#!(\w+)((?:\s.*)?)$`)
+	reMacro         = regexp.MustCompile(`!?\[\[([\w/+.-]+)\??(\(.*?\))?\]\]`)
 	reTOCMacro      = regexp.MustCompile(`\[\[(TOC|PageOutline)(?:\(([^)]*)\))?\]\]`)
 	// = Heading =, with optional closing equals signs and an explicit anchor.
 	reHeading       = regexp.MustCompile(`(?m)^(={1,6})[ \t]*(.+?)[ \t]*(\r?)$`)
@@ -204,6 +206,30 @@ func convertTableOfContents(input string, keep func(string) string, warn func(st
 		}
 		return keep("[[_TOC_]]")
 	})
+}
+
+// linkedMacros are the macros of a plain Trac that also work without
+// parentheses, where they look like a link to a page.
+var linkedMacros = []string{
+	"InterTrac", "InterWiki", "KnownMimeTypes", "MacroList", "RecentChanges",
+	"RepositoryIndex", "TicketQuery", "TitleIndex", "TracAdminHelp", "TracGuideToc", "TracIni",
+}
+
+// warnMacros reports the macros no rule converts: [[Name(args)]] is kept, and a
+// macro without parentheses becomes a page link. The tables of contents have
+// warnings of their own, and the importer resolves [[Image(...)]]. A leading !
+// is Trac's escape: that text is no macro.
+func warnMacros(input string, restore func(string) string, warn func(string, ...any)) {
+	for _, m := range reMacro.FindAllStringSubmatch(input, -1) {
+		name, args := m[1], m[2]
+		switch {
+		case m[0][0] == '!' || name == "Image" || name == "TOC" || name == "PageOutline":
+		case args != "":
+			warn("%s kept: this Trac macro has no Markdown form", restore(m[0]))
+		case slices.Contains(linkedMacros, name):
+			warn("%s changed to a page link: this Trac macro has no Markdown form", m[0])
+		}
+	}
 }
 
 // tocFlags are the TocMacro flags that only change how the current page's TOC

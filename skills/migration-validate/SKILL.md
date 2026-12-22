@@ -41,7 +41,9 @@ Read-only against both systems.
    - **Warnings** — timestamp drift, author not patched, missing labels,
      unlinked attachments. Decide with the user whether each is acceptable.
    - **Conversion warnings** — Trac markup the export kept or changed, from
-     `data/conversion-warnings.json`, grouped by ticket and wiki page. They make
+     `data/conversion-warnings.json`, and references the import kept as Trac text
+     (worked out from `data/` and `mappings/`, not in that file), grouped by
+     ticket and wiki page. They make
      the verdict `PASS WITH WARNINGS`. Each named place needs a manual look in
      GitLab; list them as remaining manual work. A warning that the file is
      missing means the export predates it: rerun the export.

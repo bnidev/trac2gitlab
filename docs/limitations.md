@@ -36,18 +36,25 @@
   prefix. Use full hashes in the mapping if collisions matter.
 - Wiki links use the slug GitLab gives a page title. Use
   `mappings/wiki-pages.json` for overrides.
-- Unknown ticket/changeset/wiki references are left unchanged.
+- Unknown ticket/changeset/wiki references are left unchanged. References such as
+  `ticket:12`, `changeset:1a2b3c4d5e6f` and `wiki:Page` that stay as text are
+  listed with the conversion warnings.
 
 ## Markup conversion
 
 The export converts TracWiki markup to GitLab Markdown. What it cannot convert
 exactly stays in the text and becomes a conversion warning. The export writes
-all of them to `data/conversion-warnings.json`, replacing the list of the last
+them to `data/conversion-warnings.json`, replacing the list of the last
 export, with the ticket or wiki page, the field (description, comment, or page)
 and the message. Only imported text is listed: for a wiki page, its latest
 version. The wizard's Export step shows them, and `validate` lists them
 in `reports/validation.md`, grouped by ticket and wiki page. Check those places
 in GitLab after the migration.
+
+Both places also list the references that the import cannot resolve and keeps as
+Trac text. These depend on your mappings and configuration, so they are not in
+the file. They are worked out from `data/` and `mappings/` each time, so they
+show up before the import, and one that a new mapping resolves is gone.
 
 ::: v-pre
 
@@ -67,9 +74,14 @@ in GitLab after the migration.
 - `[[Image(file)]]` and `attachment:"file"` point at the uploaded attachment, on
   wiki pages as in issue descriptions. On a wiki page, only the page's own
   attachments are resolved; a reference to another page's attachment, or to a
-  file that was not uploaded, is kept and logged as a warning during the
-  migration. An image shown in the text is not listed again in the
+  file that is not there, is kept with a warning. So is every attachment
+  reference in a comment, and the form without quotes (`attachment:file`). An
+  image shown in the text is not listed again in the
   attachments section.
+- Other macros with arguments, such as `[[TitleIndex(Parent/)]]`, are kept as
+  they are. A macro without them, such as `[[TitleIndex]]`, becomes a page link.
+  Trac's built-in macros of that kind get a warning; one from a plugin cannot be
+  told from a page name.
 
 :::
 

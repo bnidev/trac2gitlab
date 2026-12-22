@@ -32,6 +32,8 @@ Do not start if preflight is `BLOCKED` or `NOT READY`.
    `excluded=N`.
    Markup it could not convert exactly is listed in
    `data/conversion-warnings.json`; tell the user how many there are.
+   References the import will keep as Trac text are not in that file: the export
+   logs each as `Trac reference will be kept as text`. Report those too.
 
 2. **Dry run.**
    ```bash

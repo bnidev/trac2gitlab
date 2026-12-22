@@ -1,0 +1,211 @@
+package importer
+
+import (
+	"encoding/json"
+	"path/filepath"
+	"reflect"
+	"strings"
+	"testing"
+
+	"github.com/bnidev/trac2gitlab/internal/config"
+	"github.com/bnidev/trac2gitlab/internal/exporter"
+	"github.com/bnidev/trac2gitlab/internal/utils"
+	"github.com/bnidev/trac2gitlab/pkg/trac"
+)
+
+const (
+	noTicketFile  = " kept: it matches no uploaded attachment of this ticket"
+	noPageFile    = " kept: it matches no uploaded attachment of this page"
+	noCommentFile = " kept: attachment references in comments are not converted"
+)
+
+// keptFixture exports ticket 1 (attachment own.png, one comment) and the wiki
+// page Page (attachment shot.png) with the given Trac text.
+func keptFixture(t *testing.T, description, comment, page string) *config.Config {
+	t.Helper()
+	dir := t.TempDir()
+	cfg := &config.Config{ProjectDir: dir}
+	cfg.ExportOptions.ExportDir = filepath.Join(dir, "data")
+	cfg.ImportOptions.ImportAttachments = true
+	cfg.References = config.ReferenceOptions{
+		Enabled:        true,
+		TicketsFile:    filepath.Join(dir, "tickets.json"),
+		ChangesetsFile: filepath.Join(dir, "changesets.json"),
+	}
+	writeKeptTicket(t, cfg, description, comment)
+	writeFixture(t, filepath.Join(cfg.ExportOptions.ExportDir, "wiki", "Page.v3.json"),
+		`{"name":"Page","author":"ann","version":3,"attachments":[{"Filename":"shot.png"}]}`)
+	writeFixture(t, filepath.Join(cfg.ExportOptions.ExportDir, "wiki", "Page.v3.md"), utils.TracToMarkdown(page))
+	return cfg
+}
+
+func writeKeptTicket(t *testing.T, cfg *config.Config, description, comment string) {
+	t.Helper()
+	data, err := json.Marshal(map[string]any{
+		"ID": 1, "TimeCreated": "2020-01-02T03:04:05Z", "TimeChanged": "2020-01-02T03:04:05Z",
+		"Attributes":  map[string]any{"summary": "T", "description": utils.TracToMarkdown(description)},
+		"Attachments": []any{map[string]any{"Filename": "own.png"}},
+		"Comments": []any{map[string]any{
+			"Time": "2020-01-03T00:00:00Z", "Author": "ann", "Field": "comment", "OldValue": "1.2",
+			"NewValue": utils.TracToMarkdown(comment),
+		}},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	writeFixture(t, filepath.Join(cfg.ExportOptions.ExportDir, "tickets", "ticket-1.json"), string(data))
+}
+
+func keptMessages(t *testing.T, cfg *config.Config) []string {
+	t.Helper()
+	kept, err := KeptReferences(cfg)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var messages []string
+	for _, w := range kept {
+		messages = append(messages, w.Message)
+	}
+	return messages
+}
+
+func TestKeptReferencesNamesTheObject(t *testing.T) {
+	cfg := keptFixture(t, "[[Image(own.png)]] [[Image(other.png)]]", "[[Image(own.png)]]", "[[Image(shot.png)]] [[Image(own.png)]]")
+	want := []trac.ConversionWarning{
+		{Ticket: 1, Field: trac.FieldDescription, Message: "[[Image(other.png)]]" + noTicketFile},
+		{Ticket: 1, Field: trac.FieldComment, Comment: "2", Message: "[[Image(own.png)]]" + noCommentFile},
+		{Page: "Page", Version: 3, Field: trac.FieldPage, Message: "[[Image(own.png)]]" + noPageFile},
+	}
+	got, err := KeptReferences(cfg)
+	if err != nil || !reflect.DeepEqual(got, want) {
+		t.Fatalf("%v\n got %+v\nwant %+v", err, got, want)
+	}
+
+	cfg.ExportOptions.WikiExclude = []string{"Page"} // not imported, so nothing to check there
+	if got, err := KeptReferences(cfg); err != nil || !reflect.DeepEqual(got, want[:2]) {
+		t.Errorf("excluded page: %v, %+v", err, got)
+	}
+}
+
+func TestKeptReferencesInText(t *testing.T) {
+	const (
+		noCommit = " kept: no commit for it in the changeset mapping"
+		noTicket = " kept: not in the ticket mapping"
+		noPage   = " kept: no imported wiki page with that name"
+	)
+	for name, tc := range map[string]struct {
+		in   string
+		want []string
+	}{
+		"plain text":           {in: "see attachment: none, ticket: none"},
+		"own image":            {in: "[[Image(own.png, 400px)]]"},
+		"own attachment":       {in: `attachment:"own.png"`},
+		"other ticket's image": {in: "[[Image(ticket:2:x.png, 50%)]]", want: []string{"[[Image(ticket:2:x.png, 50%)]]" + noTicketFile}},
+		"image in table":       {in: "||a||[[Image(x.png)]]||", want: []string{"[[Image(x.png)]]" + noTicketFile}},
+		"missing attachment":   {in: `see attachment:"x y.png".`, want: []string{`attachment:"x y.png"` + noTicketFile}},
+		"attachment elsewhere": {in: `attachment:"x.png":ticket:2`, want: []string{`attachment:"x.png":ticket:2` + noTicketFile}},
+		"unquoted attachment":  {in: "[attachment:own.png label]", want: []string{"attachment:own.png" + noTicketFile}},
+		"attachment link":      {in: "[[attachment:own.png]]", want: []string{"attachment:own.png" + noTicketFile}},
+		"inline code":          {in: "`[[Image(x.png)]]` {{{attachment:x.png}}}"},
+		"code block":           {in: "{{{\n[[Image(x.png)]]\nticket:9\n}}}"},
+		"escaped":              {in: "![[Image(x.png)]] !ticket:9"},
+		"inside other macro":   {in: "[[Include(wiki:Gone)]]"},
+		"inside url":           {in: "http://trac/x?attachment:y.png [http://trac/ticket:9 label]"},
+		"repeated":             {in: "[[Image(x.png)]] [[Image(x.png)]]", want: []string{"[[Image(x.png)]]" + noTicketFile}},
+		"known ticket":         {in: "ticket:5 #9"},
+		"unknown ticket":       {in: "ticket:9", want: []string{"ticket:9" + noTicket}},
+		"known changeset":      {in: "changeset:abcdef12"},
+		"unknown changeset":    {in: "In [changeset:123456789].", want: []string{"changeset:123456789" + noCommit}},
+		"known page":           {in: "wiki:Page [wiki:Page label]"},
+		"unknown page":         {in: "wiki:Gone", want: []string{"wiki:Gone" + noPage}},
+	} {
+		t.Run(name, func(t *testing.T) {
+			cfg := keptFixture(t, tc.in, "", "")
+			writeFixture(t, cfg.References.TicketsFile, `{"tickets":{"5":5}}`)
+			writeFixture(t, cfg.References.ChangesetsFile, `{"changesets":{"abcdef1234567890":"fedcba"}}`)
+			if got := keptMessages(t, cfg); !reflect.DeepEqual(got, tc.want) {
+				t.Errorf("got  %q\nwant %q", got, tc.want)
+			}
+		})
+	}
+}
+
+func TestKeptReferencesFollowConfigAndMappings(t *testing.T) {
+	cfg := keptFixture(t, "ticket:9 [[Image(own.png)]]", "", "")
+	if got := keptMessages(t, cfg); len(got) != 1 || !strings.HasPrefix(got[0], "ticket:9 kept") {
+		t.Errorf("no mapping: %q", got)
+	}
+	writeFixture(t, cfg.References.TicketsFile, `{"tickets":{"9":9}}`)
+	if got := keptMessages(t, cfg); got != nil {
+		t.Errorf("mapping added after the export: %q", got)
+	}
+	cfg.ImportOptions.ImportAttachments = false
+	if got := keptMessages(t, cfg); len(got) != 1 || !strings.HasPrefix(got[0], "[[Image(own.png)]] kept") {
+		t.Errorf("attachments off: %q", got)
+	}
+	cfg.References.Enabled = false
+	if got := keptMessages(t, cfg); len(got) != 1 {
+		t.Errorf("a reference rewrite turned off is no warning: %q", got)
+	}
+}
+
+// The warnings must fit what the import really leaves in GitLab, be the same
+// before it, after a dry-run and after a resumed run, and follow a new export.
+func TestLoadWarningsThroughImportAndRerun(t *testing.T) {
+	fake := &fakeTarget{milestoneState: "active"}
+	client, target := targetFixture(t, fake.mux())
+	cfg := keptFixture(t, "[[Image(own.png)]] [[Image(other.png)]]", "[[Image(own.png)]]", "")
+	cfg.GitLab, cfg.ImportOptions.UsersFile = target.GitLab, target.ImportOptions.UsersFile
+	dir := cfg.ExportOptions.ExportDir
+	writeFixture(t, filepath.Join(dir, "tickets", "attachments", "1", "own.png"), "png")
+
+	var export exporter.ConversionWarnings
+	export.Add(trac.ConversionWarning{Ticket: 1, Field: trac.FieldDescription, Message: "a macro"})
+	if _, err := export.Write(dir); err != nil {
+		t.Fatal(err)
+	}
+	load := func() []trac.ConversionWarning {
+		t.Helper()
+		got, found, err := LoadWarnings(cfg)
+		if err != nil || !found {
+			t.Fatalf("found=%v, %v", found, err)
+		}
+		return got
+	}
+	before := load()
+	if len(before) != 3 {
+		t.Fatalf("warnings = %+v, want the macro and two references", before)
+	}
+	for _, dryRun := range []bool{true, false, false, true} {
+		cfg.DryRun = dryRun
+		if res, err := ImportIssues(client, cfg); err != nil || res.Failed != 0 {
+			t.Fatalf("issues: %+v, %v", res, err)
+		}
+		if res, err := ImportNotes(client, cfg); err != nil || res.Failed != 0 {
+			t.Fatalf("notes: %+v, %v", res, err)
+		}
+		if fake.issue != nil {
+			if res, err := ImportAttachments(client, cfg); err != nil || res.Failed != 0 {
+				t.Fatalf("attachments: %+v, %v", res, err)
+			}
+		}
+		if got := load(); !reflect.DeepEqual(got, before) {
+			t.Fatalf("dry-run=%v changed the warnings:\n got %+v\nwant %+v", dryRun, got, before)
+		}
+	}
+	description := fake.issue["description"].(string)
+	if strings.Contains(description, "[[Image(own.png)]]") || !strings.Contains(description, "[[Image(other.png)]]") {
+		t.Errorf("description = %q", description)
+	}
+	if len(fake.notes) != 1 || !strings.Contains(fake.notes[0].Body, "[[Image(own.png)]]") {
+		t.Errorf("notes = %+v", fake.notes)
+	}
+
+	writeKeptTicket(t, cfg, "fixed in Trac", "")
+	if _, err := (&exporter.ConversionWarnings{}).Write(dir); err != nil {
+		t.Fatal(err)
+	}
+	if got := load(); len(got) != 0 {
+		t.Errorf("a new export left stale warnings: %+v", got)
+	}
+}
