@@ -3,7 +3,6 @@ package cli
 import (
 	"encoding/json"
 	"fmt"
-	"os"
 	"path/filepath"
 	"sort"
 
@@ -139,13 +138,9 @@ func nextStep(projectDir string, run *state.Migration) string {
 			return "the last execute had errors; rerun migrate --execute (resumes completed objects)"
 		}
 	}
-	if fileExists(filepath.Join(projectDir, "reports", "validation.md")) {
+	last := run.LastExecuteRun()
+	if v := state.LoadValidation(projectDir); v != nil && v.Outdated(last, state.ExportStartedAt(projectDir), last.Target) == "" {
 		return "review reports/validation.md"
 	}
 	return "run trac2gitlab patch (if authors matter), then validate"
-}
-
-func fileExists(path string) bool {
-	_, err := os.Stat(path)
-	return err == nil
 }

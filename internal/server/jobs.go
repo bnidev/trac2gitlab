@@ -132,13 +132,13 @@ func (r *Jobs) start(project, kind, target string, checkedAt time.Time, fn func(
 	return &started, nil
 }
 
-// ForgetExecute drops a project's finished execute job. Its result belongs to
-// the GitLab target it ran against and stays in state/migration.yaml.
-func (r *Jobs) ForgetExecute(project string) {
+// ForgetTarget drops a project's finished execute and validate jobs. Their
+// results belong to the GitLab target they ran against and stay in state/.
+func (r *Jobs) ForgetTarget(project string) {
 	r.mu.Lock()
 	defer r.mu.Unlock()
 	for id, j := range r.byID {
-		if j.Project == project && j.Kind == "execute" && j.Status != "running" {
+		if j.Project == project && (j.Kind == "execute" || j.Kind == "validate") && j.Status != "running" {
 			delete(r.byID, id)
 		}
 	}
