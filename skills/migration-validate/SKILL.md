@@ -74,7 +74,8 @@ Read-only against both systems.
 
 ## 4. Outputs
 
-- `reports/validation.md`
+- `reports/validation.md`, which names the GitLab project it checked
+- `state/validation.yaml`, the record of that project and the start time
 - Final verdict and summary
 
 ## 5. Safety
@@ -87,6 +88,8 @@ Read-only against both systems.
 ## 6. Failure / retry
 
 - Validation is safe to rerun after any fix.
+- A result counts only for the GitLab project it checked. Validate again after
+  a new target, export or `migrate --execute`.
 - If the export is stale, rerun `trac2gitlab export` before validating.
 - If the target was partially migrated, rerun `migrate` first; completed objects
   are skipped.

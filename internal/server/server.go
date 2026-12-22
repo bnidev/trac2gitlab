@@ -105,10 +105,13 @@ func (s *Server) handleProjects(w http.ResponseWriter, r *http.Request) {
 
 // runStatus is state/migration.yaml plus whether its last real run belongs to
 // the current GitLab target and the current export. Both are true without one.
+// ValidationOutdated says why the last validation does not count for them.
 type runStatus struct {
 	*state.Migration
 	SameTarget bool
 	SameExport bool
+
+	ValidationOutdated string
 }
 
 func (s *Server) handleStatus(w http.ResponseWriter, r *http.Request) {
@@ -119,16 +122,20 @@ func (s *Server) handleStatus(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	status := runStatus{Migration: run, SameTarget: true, SameExport: true}
-	if last := run.LastExecuteRun(); last != nil {
-		status.SameExport = last.RanWith(state.ExportStartedAt(dir))
-		if cfg, err := config.LoadProject(dir); err == nil {
-			result, current := currentPreflight(&cfg)
-			target := state.Target{URL: cfg.GitLab.BaseURL, ID: cfg.GitLab.ProjectID, Path: cfg.GitLab.Project}
-			if current {
-				target.Key = result.Target
-			}
-			status.SameTarget = last.RanOn(target)
+	var target *state.Target // nil when the config does not load
+	if cfg, err := config.LoadProject(dir); err == nil {
+		target = &state.Target{URL: cfg.GitLab.BaseURL, ID: cfg.GitLab.ProjectID, Path: cfg.GitLab.Project}
+		if result, current := currentPreflight(&cfg); current {
+			target.Key = result.Target
 		}
+	}
+	last, export := run.LastExecuteRun(), state.ExportStartedAt(dir)
+	if last != nil {
+		status.SameExport = last.RanWith(export)
+		status.SameTarget = target == nil || last.RanOn(*target)
+	}
+	if v := state.LoadValidation(dir); v != nil {
+		status.ValidationOutdated = v.Outdated(last, export, target)
 	}
 	writeJSON(w, status)
 }

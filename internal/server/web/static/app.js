@@ -205,6 +205,10 @@ function stepState(c = app) {
   const current = onTarget && c.status.SameExport !== false;
   const executed = current && real.Status === "completed";
   const p = c.projects.find(x => x.name === c.project) || {};
+  // A validation counts, passed or failed, only for the target, export and execute it checked.
+  // A pass also needs that execute to count and a complete export.
+  const validated = !!p.hasValidation && !c.status?.ValidationOutdated;
+  const validationFailed = validated && kindOf(p.validationVerdict) === "fail";
   return {
     // Connected means both services are known good: a Test button result, else preflight's checks.
     connect: !!(c.conn.tracBaseUrl && c.conn.gitlabUrl && c.conn.gitlabProject) &&
@@ -221,9 +225,9 @@ function stepState(c = app) {
     // The last real run ended with errors, or was cut off.
     executeProblem: !onTarget || (c.job?.kind === "execute" && c.job.status !== "failed") ? "" :
       real.Status === "failed" ? "Finished with errors" : real.Status === "running" && c.job?.status !== "running" ? "Interrupted" : "",
-    // An incomplete export after a passed validation makes that result stale.
-    finish: !!p.hasValidation && !p.exportProblem && (!realRan || current) && kindOf(p.validationVerdict) !== "fail",
-    finishProblem: p.hasValidation && kindOf(p.validationVerdict) === "fail" && !(c.job?.kind === "validate" && c.job.status !== "failed") ? "Validation failed" : "",
+    finish: validated && !validationFailed && !p.exportProblem && (!realRan || current),
+    validationFailed,
+    finishProblem: validationFailed && !(c.job?.kind === "validate" && c.job.status !== "failed") ? "Validation failed" : "",
     preflightOk: pre === "ok" || pre === "warn",
     preflightKind: c.preflight?.exists ? pre : "",
     unresolved: (c.users?.users || []).filter(u => !u.resolved).length,
@@ -367,16 +371,15 @@ async function projectOverview(p) {
   if (stepState(ctx).connect) status = "Connected";
   if (p.hasPreflight) { status = preflight.verdict || "Preflight run"; kind = kind || kindOf(preflight.verdict); }
   if (stepState(ctx).executeProblem) { status = "Execute: " + stepState(ctx).executeProblem.toLowerCase(); kind = "fail"; }
-  // An older pass says nothing about a new target or export, or about an execute that was cut off.
-  const oldPass = kindOf(p.validationVerdict) !== "fail" && (stepState(ctx).executeOutdated || stepState(ctx).executeProblem === "Interrupted");
-  if (p.hasValidation && !oldPass) {
+  const {finish, validationFailed} = stepState(ctx);
+  if (finish || validationFailed) {
     kind = kindOf(p.validationVerdict);
     status = kind === "fail" ? "Validation failed" : kind === "warn" ? "Validated with warnings" : "Validated";
   }
-  if (p.hasValidation && p.exportProblem && kindOf(p.validationVerdict) !== "fail") { kind = "fail"; status = "Export incomplete"; }
+  if (p.hasValidation && p.exportProblem && !validationFailed) { kind = "fail"; status = "Export incomplete"; }
   if (job && job.status === "running") { status = titleCase(job.kind) + " running"; kind = "run"; }
   else if (job && job.status === "failed") { status = titleCase(job.kind) + " failed"; kind = "fail"; }
-  return {p, conn, step, status, kind};
+  return {p, conn, step, status, kind, validated: finish};
 }
 
 async function renderHome() {
@@ -388,7 +391,7 @@ async function renderHome() {
   }
   const rows = await Promise.all(app.projects.map(projectOverview));
   const count = k => rows.filter(r => r.kind === k).length;
-  $("homeStats").innerHTML = [[rows.length, rows.length === 1 ? "project" : "projects"], [count("warn") + count("fail"), "need attention"], [count("run"), "running"], [rows.filter(r => r.p.hasValidation && !r.p.exportProblem && kindOf(r.p.validationVerdict) !== "fail").length, "validated"]]
+  $("homeStats").innerHTML = [[rows.length, rows.length === 1 ? "project" : "projects"], [count("warn") + count("fail"), "need attention"], [count("run"), "running"], [rows.filter(r => r.validated).length, "validated"]]
     .map(([n, l]) => "<div><b>" + n + "</b>" + l + "</div>").join("");
   body.innerHTML = rows.map(r => {
     const segs = STEPS.map((s, i) => '<i class="' + (i < r.step ? "done" : i === r.step ? (r.kind || "") : "") + '"></i>').join("");
@@ -1132,6 +1135,11 @@ function renderValidationBanner(st = stepState()) {
   if (val.exists && st.exportProblem) {
     setBanner($("valBanner"), "fail", "Not validated: the last export is incomplete",
       "What is missing was not compared. Run the export again, then Execute and validate. " + st.exportProblem);
+    return;
+  }
+  if (val.exists && app.status?.ValidationOutdated) {
+    if (app.job?.kind !== "validate") $("valVerdict").hidden = true;
+    setBanner($("valBanner"), "warn", "Not validated: the report is out of date", app.status.ValidationOutdated + (st.execute ? " Validate again." : " Execute, then validate again."));
     return;
   }
   const k = val.exists ? kindOf(val.verdict) : "";

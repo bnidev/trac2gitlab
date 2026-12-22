@@ -2,8 +2,6 @@ package cli
 
 import (
 	"fmt"
-	"os"
-	"path/filepath"
 
 	"github.com/bnidev/trac2gitlab/internal/app"
 	"github.com/bnidev/trac2gitlab/internal/validate"
@@ -28,12 +26,8 @@ func validateCmd(ctx *app.AppContext) *cobra.Command {
 				return err
 			}
 
-			name := filepath.Base(ctx.Config.ProjectDir)
-			path := filepath.Join(ctx.Config.ProjectDir, "reports", "validation.md")
-			if err := os.MkdirAll(filepath.Dir(path), 0755); err != nil {
-				return err
-			}
-			if err := os.WriteFile(path, []byte(report.Markdown(name)), 0644); err != nil {
+			path, err := report.Save(ctx.Config.ProjectDir)
+			if err != nil {
 				return err
 			}
 

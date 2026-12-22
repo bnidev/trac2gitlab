@@ -330,6 +330,17 @@ func TestRunIncompleteExport(t *testing.T) {
 			if report.Verdict() != tt.verdict || !strings.Contains(md, tt.want) {
 				t.Errorf("verdict = %s, want %s with %q:\n%s", report.Verdict(), tt.verdict, tt.want, md)
 			}
+			// Passed or failed, the saved result names the project it checked.
+			if _, err := report.Save(dir); err != nil {
+				t.Fatal(err)
+			}
+			want := state.Target{Key: "1", URL: srv.URL, ID: 1, Path: "g/p"}
+			if v := state.LoadValidation(dir); v == nil || v.Target == nil || *v.Target != want || v.StartedAt.IsZero() {
+				t.Errorf("recorded %+v, want target %+v", v, want)
+			}
+			if line := "GitLab project: g/p on " + srv.URL + "\n"; !strings.Contains(md, line) {
+				t.Errorf("report lacks %q:\n%s", line, md)
+			}
 		})
 	}
 }

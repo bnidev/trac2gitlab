@@ -89,16 +89,18 @@ func TestStatusMatchesTargetAndExport(t *testing.T) {
 	}
 }
 
-// A finished execute job belongs to the target it ran against, so saving
+// A finished execute or validate job belongs to the target it ran against, so saving
 // another target drops it, and saving anything else keeps it.
-func TestSavingAnotherTargetForgetsExecuteJob(t *testing.T) {
+func TestSavingAnotherTargetForgetsJob(t *testing.T) {
 	for _, tc := range []struct {
-		name, put string
-		kept      bool
+		name, kind, put string
+		kept            bool
 	}{
-		{"other project", `{"gitlabProject":"group/b"}`, false},
-		{"same project", `{"gitlabProject":"group/a"}`, true},
-		{"only Trac", `{"tracBaseUrl":"http://127.0.0.1:2"}`, true},
+		{"other project", "execute", `{"gitlabProject":"group/b"}`, false},
+		{"other project, validate", "validate", `{"gitlabProject":"group/b"}`, false},
+		{"other project, export", "export", `{"gitlabProject":"group/b"}`, true},
+		{"same project", "execute", `{"gitlabProject":"group/a"}`, true},
+		{"only Trac", "execute", `{"tracBaseUrl":"http://127.0.0.1:2"}`, true},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			root := t.TempDir()
@@ -113,7 +115,7 @@ func TestSavingAnotherTargetForgetsExecuteJob(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			if _, err := srv.Jobs.Start(dir, "execute", func(*Job) error { return nil }); err != nil {
+			if _, err := srv.Jobs.Start(dir, tc.kind, func(*Job) error { return nil }); err != nil {
 				t.Fatal(err)
 			}
 			for srv.Jobs.Latest(dir).Status == "running" {

@@ -25,6 +25,7 @@ projects/<name>/
 │   └── trac-wiki-attachments.json
 ├── state/migration.yaml
 ├── state/export.yaml        # whether the last export was complete
+├── state/validation.yaml    # which GitLab project the last validation checked
 ├── reports/validation.md
 └── work/
 ```
@@ -124,6 +125,15 @@ lost owner are warnings, and so is a mapped owner who is not the assignee when
 `assign_owners` is on. It
 also lists the conversion warnings and the references kept as Trac text, grouped
 by ticket and wiki page.
+
+The report names the GitLab project it checked, and `state/validation.yaml`
+records it with the start time. In the wizard, a result counts, passed or
+failed, only for that project. A newer export or execute makes it out of date,
+and so does an execute that did not finish. Then the Patch & validate step says
+why, and you validate again. A report from an older version has no record. It
+counts for the project of the last execute, unless the file is older than that
+execute or the last export. Without a recorded execute target it counts for any
+project, so validate again if you changed the target.
 
 If the last export is incomplete, the verdict is `FAIL` and the report names the
 export error, because missing content cannot be compared. Rerun the export, then
