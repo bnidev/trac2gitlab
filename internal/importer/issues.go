@@ -128,6 +128,12 @@ func ImportIssues(client *gitlab.Client, config *config.Config) (Result, error) 
 		}
 
 		existingIssue, err := client.GetIssue(project.ID, flat.ID)
+		if err != nil && !errors.Is(err, gitlab.ErrNotFound) {
+			err = fmt.Errorf("look up issue %d: %w", flat.ID, err)
+			result.fail(err)
+			slog.Error("Skipping issue", "ID", flat.ID, "errorMsg", err)
+			continue
+		}
 		if err != nil {
 			ownerID := owners.userID(flat.Owner)
 			flat.Description = describe(flat.Owner != "" && ownerID == 0)

@@ -48,18 +48,21 @@
 - Code blocks, inline code and URLs are not rewritten.
 - `comment:2:ticket:3` links to the issue, not to the comment, because
   descriptions are imported before comments. In an issue title it stays as text.
+- Issue titles cannot hold links. Only `ticket:3` becomes `#3` there; wiki and
+  changeset references stay as text.
 - A rerun also rewrites the ticket references of comments that an older version
   imported as text, unless the comment was edited in GitLab.
 - Changeset references shorter than a full hash resolve to the first matching
   prefix. Use full hashes in the mapping if collisions matter.
 - Wiki links use the slug GitLab gives a page title. Use
   `mappings/wiki-pages.json` for overrides.
-- A section in a quoted wiki link (`[wiki:"Page Name#section"]`) is kept. The
-  link opens the right page, but it only jumps to the section if GitLab's own
-  heading anchor has the same name.
+- A section in a wiki link (`[wiki:Page#section]`) is kept. The link opens
+  the right page, but it only jumps to the section if GitLab's own heading
+  anchor has the same name.
 - Unknown ticket/changeset/wiki references are left unchanged. References such as
   `ticket:12`, `changeset:1a2b3c4d5e6f` and `wiki:Page` that stay as text are
-  listed with the conversion warnings.
+  listed with the conversion warnings. So are links to a wiki page that is not
+  imported: they stay in the form of the export, such as `[label](Page.md)`.
 
 ## Markup conversion
 
@@ -145,6 +148,10 @@ show up before the import, and one that a new mapping resolves is gone.
 
 - Per-object failures are recorded and skipped; the phase is marked failed and
   the command exits non-zero.
+- An issue counts as missing only when GitLab answers 404. When the lookup fails
+  in another way, for example with 403 or 500, that issue is recorded as a
+  failure with the cause, in a dry-run too. The issues phase then neither creates
+  nor changes it, and the next run tries again.
 - A ticket, attachment, milestone, or wiki page that cannot be exported does not
   stop the export, but the command fails, names it, and records the export as
   incomplete in `state/export.yaml`. Preflight warns and `validate`

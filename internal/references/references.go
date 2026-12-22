@@ -9,6 +9,7 @@ import (
 	"regexp"
 	"strconv"
 	"strings"
+	"unicode"
 
 	"github.com/bnidev/trac2gitlab/internal/utils"
 )
@@ -148,14 +149,14 @@ func (r *Refs) Rewrite(text string) string {
 	})
 }
 
-// RewriteTitle is Rewrite for an issue title, which cannot hold links to a
-// ticket or comment: only ticket:N on its own becomes #N.
+// RewriteTitle is Rewrite for an issue title, which cannot hold links: only
+// ticket:N on its own becomes #N. Other references stay as Trac text.
 func (r *Refs) RewriteTitle(text string) string {
 	if r == nil || !r.enabled || text == "" {
 		return text
 	}
 	return utils.OutsideCode(text, func(s string) string {
-		return r.rewriteText(r.rewriteTickets(s, false))
+		return r.rewriteTickets(s, false)
 	})
 }
 
@@ -184,8 +185,16 @@ var (
 	changesetMarker  = regexp.MustCompile("\x00C(\\d+)\x00")
 	wikiLabelRe      = regexp.MustCompile(`(?i)\[wiki:([^\s\]]+)\s+([^\]]+)\]`)
 	wikiBracketRe    = regexp.MustCompile(`(?i)\[wiki:([^\]]+)\]`)
-	wikiPrefixRe     = regexp.MustCompile(`(?i)(\battachment:(?:"[^"\n]*"?:|[^\s"]*?:)?)?\bwiki:([^\s\]]+)`)
-	wikiMdLinkRe     = regexp.MustCompile(`\[([^\]]+)\]\(([^)]+)\.md\)`)
+	// Link targets, URLs, macros and attachment:file:wiki:Page, a file of that
+	// page, match without a group and stay as they are.
+	wikiPrefixRe = regexp.MustCompile(`(?i)\]\([^)\n]*\)|https?://[^\s<>"]+|\[\[[^\]\n]*\]\]|!wiki:\S+|\battachment:(?:"[^"\n]*"?:|[^\s"]*?:)?wiki:[^\s\]]+|\bwiki:([^\s\]|<>]+)`)
+	wikiMdLinkRe = regexp.MustCompile(`\[([^\]]+)\]\(([^)]+)\.md\)`)
+	// Older exports broke [[wiki:Page|My label]] into [[label](Page|My.md)].
+	wikiOldDoubleRe = regexp.MustCompile(`\[\[([^\[\]\n]*)\]\(([^)\n]+)\.md\)\]`)
+	// The links the export writes for a wiki page, [Label](Page.md) and
+	// [Label](<Page Name.md#section>). The target is the first or second group.
+	wikiExportedRe = regexp.MustCompile(`\[[^\[\]\n]*\]\((?:<([^<>\n]+?)\.md(?:#[^<>\n]*)?>|([^)<>\n]+)\.md)\)`)
+	schemeRe       = regexp.MustCompile(`^[\w.+-]+:`)
 	// The export writes a quoted page name as [Label](<Page Name.md#section>).
 	wikiAngleLinkRe = regexp.MustCompile(`\]\(<([^<>\n]+?)\.md(?:#([^<>\n]*))?>\)`)
 	// [wiki:"Page Name" Label] or wiki:"Page Name".
@@ -308,8 +317,18 @@ func (r *Refs) rewriteText(text string) string {
 		if label == "" {
 			label = target
 		}
-		page, section, _ := strings.Cut(target, "#")
-		if link, ok := r.wikiSectionURL(page, section); ok {
+		if link, ok := r.wikiTargetURL(target); ok {
+			return fmt.Sprintf("[%s](%s)", label, link)
+		}
+		return m
+	})
+	text = wikiOldDoubleRe.ReplaceAllStringFunc(text, func(m string) string {
+		sub := wikiOldDoubleRe.FindStringSubmatch(m)
+		target, label, ok := oldDoubleLink(sub[1], sub[2])
+		if !ok {
+			return m
+		}
+		if link, ok := r.wikiTargetURL(target); ok {
 			return fmt.Sprintf("[%s](%s)", label, link)
 		}
 		return m
@@ -323,32 +342,38 @@ func (r *Refs) rewriteText(text string) string {
 	})
 	text = wikiLabelRe.ReplaceAllStringFunc(text, func(m string) string {
 		sub := wikiLabelRe.FindStringSubmatch(m)
-		if url, ok := r.wikiURL(sub[1]); ok {
+		if url, ok := r.wikiTargetURL(sub[1]); ok {
 			return fmt.Sprintf("[%s](%s)", sub[2], url)
 		}
 		return m
 	})
 	text = wikiBracketRe.ReplaceAllStringFunc(text, func(m string) string {
 		page := wikiBracketRe.FindStringSubmatch(m)[1]
-		if url, ok := r.wikiURL(page); ok {
+		if url, ok := r.wikiTargetURL(page); ok {
 			return fmt.Sprintf("[%s](%s)", page, url)
 		}
 		return m
 	})
 	text = wikiPrefixRe.ReplaceAllStringFunc(text, func(m string) string {
-		sub := wikiPrefixRe.FindStringSubmatch(m)
-		page := sub[2]
-		if sub[1] != "" { // attachment:file:wiki:Page is a file of that page
+		target := wikiPrefixRe.FindStringSubmatch(m)[1]
+		if target == "" {
 			return m
 		}
-		if url, ok := r.wikiURL(page); ok {
-			return fmt.Sprintf("[%s](%s)", page, url)
+		if url, ok := r.wikiURL(target); ok {
+			return fmt.Sprintf("[%s](%s)", target, url)
+		}
+		// Like in Trac, punctuation after the link is not part of it.
+		link := strings.TrimRightFunc(target, func(c rune) bool {
+			return !unicode.IsLetter(c) && !unicode.IsDigit(c) && !strings.ContainsRune("_/=", c)
+		})
+		if url, ok := r.wikiTargetURL(link); ok {
+			return fmt.Sprintf("[%s](%s)%s", link, url, target[len(link):])
 		}
 		return m
 	})
 	text = wikiMdLinkRe.ReplaceAllStringFunc(text, func(m string) string {
 		sub := wikiMdLinkRe.FindStringSubmatch(m)
-		if url, ok := r.wikiURL(sub[2]); ok {
+		if url, ok := r.wikiTargetURL(sub[2]); ok {
 			return fmt.Sprintf("[%s](%s)", sub[1], url)
 		}
 		return m
@@ -375,6 +400,47 @@ func (r *Refs) wikiSectionURL(page, section string) (string, bool) {
 		link += "#" + url.PathEscape(section)
 	}
 	return link, ok
+}
+
+// wikiTargetURL is wikiSectionURL for a Trac target, Page or Page#section.
+func (r *Refs) wikiTargetURL(target string) (string, bool) {
+	if link, ok := r.wikiURL(target); ok {
+		return link, true
+	}
+	page, section, _ := strings.Cut(target, "#")
+	return r.wikiSectionURL(page, section)
+}
+
+// oldDoubleLink puts together the target and label of [[wiki:Target|Label]]
+// from the parts an older export cut at the first space.
+func oldDoubleLink(label, target string) (string, string, bool) {
+	whole := target
+	if label != target {
+		whole += " " + label
+	}
+	whole = strings.ReplaceAll(whole, `\|`, "|") // escaped in a table
+	target, label, ok := strings.Cut(whole, "|")
+	target = strings.TrimSpace(target)
+	if len(target) > 2 && (target[0] == '"' || target[0] == '\'') && target[len(target)-1] == target[0] {
+		target = target[1 : len(target)-1]
+	}
+	if label = strings.TrimSpace(label); label == "" {
+		label = target
+	}
+	return target, label, ok
+}
+
+// WikiLinks returns the Markdown links in text that the export made for wiki
+// pages, leaving out those to URLs and other Trac objects such as ticket:3.
+// After Rewrite, these are the links it could not resolve.
+func WikiLinks(text string) []string {
+	var links []string
+	for _, m := range wikiExportedRe.FindAllStringSubmatch(text, -1) {
+		if !strings.Contains(m[1], "://") && !schemeRe.MatchString(m[2]) {
+			links = append(links, m[0])
+		}
+	}
+	return links
 }
 
 func normalizePage(page string) string {

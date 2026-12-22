@@ -4,8 +4,6 @@ import (
 	"encoding/json"
 	"fmt"
 	"net/http"
-	"os"
-	"path/filepath"
 
 	"github.com/bnidev/trac2gitlab/internal/config"
 	"github.com/bnidev/trac2gitlab/internal/pipeline"
@@ -161,12 +159,8 @@ func runValidate(cfg *config.Config, log func(string)) error {
 	if err != nil {
 		return fmt.Errorf("validate: %w", err)
 	}
-	path := filepath.Join(cfg.ProjectDir, "reports", "validation.md")
-	if err := os.MkdirAll(filepath.Dir(path), 0755); err != nil {
+	if _, err := report.Save(cfg.ProjectDir); err != nil {
 		return err
-	}
-	if err := os.WriteFile(path, []byte(report.Markdown(filepath.Base(cfg.ProjectDir))), 0644); err != nil {
-		return fmt.Errorf("write report: %w", err)
 	}
 	if report.ExportProblem != "" {
 		log("the last export is incomplete: " + report.ExportProblem)

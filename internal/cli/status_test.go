@@ -5,6 +5,7 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/bnidev/trac2gitlab/internal/state"
 )
@@ -44,6 +45,11 @@ func TestNextStep(t *testing.T) {
 	completed := &state.Migration{Status: state.StatusCompleted, Phases: map[string]*state.Phase{"issues": {}}}
 	if got := nextStep(dir, completed); !strings.Contains(got, "validation") {
 		t.Fatalf("nextStep = %q, want validation", got)
+	}
+	later := time.Now().Add(time.Hour)
+	completed.FinishedAt = &later
+	if got := nextStep(dir, completed); !strings.Contains(got, "then validate") {
+		t.Fatalf("nextStep = %q after a newer execute, want validate again", got)
 	}
 }
 

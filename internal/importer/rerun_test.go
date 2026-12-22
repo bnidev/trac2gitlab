@@ -122,3 +122,20 @@ func TestLongTitleIsShortened(t *testing.T) {
 		t.Fatalf("description = %q, updates %d", d, fake.updates)
 	}
 }
+
+// Older versions put Markdown links into titles, where GitLab shows them raw.
+func TestRerunTakesLinksOutOfTitle(t *testing.T) {
+	fake := &fakeTarget{milestoneState: "active"}
+	fake.issue = map[string]any{"id": 9, "iid": 1, "title": "[Start](https://gl/g/p/-/wikis/Start) and #1", "state": "opened"}
+	client, cfg := targetFixture(t, fake.mux())
+	cfg.References.Enabled = true
+	writeFixture(t, filepath.Join(cfg.ExportOptions.ExportDir, "wiki", "Start.v1.json"), `{"name":"Start","version":1}`)
+	writeFixture(t, filepath.Join(cfg.ExportOptions.ExportDir, "tickets", "ticket-1.json"),
+		`{"ID":1,"TimeCreated":"2020-01-02T03:04:05Z","TimeChanged":"2020-01-02T03:04:05Z","Attributes":{"summary":"wiki:Start and ticket:1"}}`)
+	if res, err := ImportIssues(client, cfg); err != nil || res.Failed != 0 {
+		t.Fatalf("%+v, %v", res, err)
+	}
+	if got, want := fake.issue["title"], "wiki:Start and #1"; got != want {
+		t.Errorf("title = %q, want %q", got, want)
+	}
+}

@@ -72,21 +72,27 @@ func (m *Migration) LastExecuteRun() *Migration {
 	return m
 }
 
-// RanOn reports whether the run wrote to current. The key decides when current
-// has one, else the URL and the project's ID or path. A run from an older
-// version has no target and counts as current's, as its note and upload records do.
+// RanOn reports whether the run wrote to current. A run from an older version
+// has no target and counts as current's, as its note and upload records do.
 func (m *Migration) RanOn(current Target) bool {
+	return m.Target.matches(current)
+}
+
+// matches reports whether a recorded target is current. The key decides when
+// current has one, else the URL and the project's ID or path. Nil, a record
+// without a target, matches any.
+func (t *Target) matches(current Target) bool {
 	switch {
-	case m.Target == nil:
+	case t == nil:
 		return true
 	case current.Key != "":
-		return current.Key == m.Target.Key
-	case current.URL != m.Target.URL:
+		return current.Key == t.Key
+	case current.URL != t.URL:
 		return false
 	case current.ID > 0:
-		return current.ID == m.Target.ID
+		return current.ID == t.ID
 	default:
-		return strings.EqualFold(current.Path, m.Target.Path)
+		return strings.EqualFold(current.Path, t.Path)
 	}
 }
 

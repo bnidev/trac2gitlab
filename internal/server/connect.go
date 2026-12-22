@@ -269,7 +269,7 @@ func (s *Server) handlePutConnection(w http.ResponseWriter, r *http.Request) {
 	}
 	if after, err := config.LoadProject(dir); err == nil && (after.GitLab.BaseURL != before.GitLab.BaseURL ||
 		after.GitLab.Project != before.GitLab.Project || after.GitLab.ProjectID != before.GitLab.ProjectID) {
-		s.Jobs.ForgetExecute(dir)
+		s.Jobs.ForgetTarget(dir)
 	}
 	s.log(r, "connection saved", "projectDir", dir)
 	writeJSON(w, map[string]any{"ok": true})

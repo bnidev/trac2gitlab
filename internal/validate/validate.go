@@ -33,6 +33,9 @@ type Section struct {
 }
 
 type Report struct {
+	// Target is the GitLab project that was checked, StartedAt when that began.
+	Target      state.Target
+	StartedAt   time.Time
 	Issues      Section
 	Notes       Section
 	Attachments Section
@@ -70,6 +73,9 @@ func (r *Report) warn(format string, args ...any) {
 func (r *Report) Markdown(name string) string {
 	var b strings.Builder
 	fmt.Fprintf(&b, "# Validation — %s\n\n", name)
+	if r.Target.Path != "" {
+		fmt.Fprintf(&b, "GitLab project: %s on %s\n\n", r.Target.Path, r.Target.URL)
+	}
 	b.WriteString("| Area | Expected | Found | Matched | Failed |\n")
 	b.WriteString("|---|---|---|---|---|\n")
 	writeRow(&b, "Issues", r.Issues)
@@ -96,6 +102,19 @@ func (r *Report) Markdown(name string) string {
 	}
 	fmt.Fprintf(&b, "STATUS: %s\n", r.Verdict())
 	return b.String()
+}
+
+// Save writes reports/validation.md and records which GitLab project it is
+// about. It returns the path of the report.
+func (r *Report) Save(projectDir string) (string, error) {
+	path := filepath.Join(projectDir, "reports", "validation.md")
+	if err := os.MkdirAll(filepath.Dir(path), 0755); err != nil {
+		return "", err
+	}
+	if err := os.WriteFile(path, []byte(r.Markdown(filepath.Base(projectDir))), 0644); err != nil {
+		return "", fmt.Errorf("write report: %w", err)
+	}
+	return path, state.SaveValidation(projectDir, state.Validation{Target: &r.Target, StartedAt: r.StartedAt})
 }
 
 // writeConversion lists the conversion warnings by ticket and wiki page. The
@@ -143,12 +162,14 @@ type attachmentMap struct {
 }
 
 func Run(client *gitlab.Client, cfg *config.Config) (*Report, error) {
-	report := &Report{}
+	report := &Report{StartedAt: time.Now().UTC()}
 
 	project, err := client.GetProject(cfg.GitLab.ProjectID)
 	if err != nil {
 		return nil, err
 	}
+	target := importer.TargetKey(project)
+	report.Target = state.Target{Key: target, URL: cfg.GitLab.BaseURL, ID: int(project.ID), Path: project.PathWithNamespace}
 
 	users, _ := identity.LoadFile(cfg.ImportOptions.UsersFile)
 	resolver := identity.NewResolver(client, project.ID)
@@ -180,7 +201,11 @@ func Run(client *gitlab.Client, cfg *config.Config) (*Report, error) {
 		issue, err := client.GetIssue(project.ID, iid)
 		if err != nil {
 			report.Issues.Failed++
-			report.fail("issue #%d not found", iid)
+			if errors.Is(err, gitlab.ErrNotFound) {
+				report.fail("issue #%d not found", iid)
+			} else {
+				report.fail("look up issue #%d: %v", iid, err)
+			}
 			continue
 		}
 		issues[iid] = issue
@@ -194,7 +219,6 @@ func Run(client *gitlab.Client, cfg *config.Config) (*Report, error) {
 		checkIssueMilestone(report, issue, ticket)
 	}
 
-	target := importer.TargetKey(project)
 	checkNotes(report, client, cfg, project.ID, target, tickets)
 	checkAttachments(report, client, cfg, project.ID, target, tickets, issues)
 	checkWiki(report, client, cfg, project.ID)
@@ -333,7 +357,7 @@ func checkAttachments(report *Report, client *gitlab.Client, cfg *config.Config,
 		issue := issues[record.TicketID]
 		if issue == nil {
 			report.Attachments.Failed++
-			report.fail("attachment %q references missing issue #%d", record.Filename, record.TicketID)
+			report.fail("attachment %q references issue #%d, which is missing or could not be read", record.Filename, record.TicketID)
 			continue
 		}
 		if linkPresent(issue.Description, record) {
@@ -364,9 +388,13 @@ func checkAttachments(report *Report, client *gitlab.Client, cfg *config.Config,
 		}
 		report.Attachments.Expected += len(file.Meta.Attachments)
 	}
-	report.Attachments.Found += len(wikiMap.Attachments)
 	for _, record := range wikiMap.Attachments {
-		if linkPresent(contentBySlug[strings.ToLower(record.Page)], record) {
+		// Uploaded before the page was excluded.
+		if cfg.ExportOptions.WikiExcluded(record.Page, wikiExpected[record.Page].Meta.Author) {
+			continue
+		}
+		report.Attachments.Found++
+		if linkPresent(contentBySlug[importer.WikiSlugKey(record.Page)], record) {
 			report.Attachments.Matched++
 		} else {
 			report.warn("wiki attachment %q not linked on %q", record.Filename, record.Page)

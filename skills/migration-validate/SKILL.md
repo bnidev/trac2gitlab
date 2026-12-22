@@ -31,7 +31,8 @@ Read-only against both systems.
 
    Notes and attachments are matched through `data/trac-notes.json` and
    `data/trac-attachments.json`; if those mapping files are missing the `Found`
-   counts read 0. Expected wiki counts respect `export_options.wiki_exclude`.
+   counts read 0. Expected wiki counts respect `export_options.wiki_exclude*`,
+   and attachments of excluded pages are not counted at all.
 
    Then list errors and warnings.
 
@@ -57,6 +58,8 @@ Read-only against both systems.
    - Incomplete export: rerun `export` until it succeeds, then `migrate` and
      `validate`.
    - Missing content: fix the cause and rerun `migrate` (idempotent).
+   - `look up issue #N: ...`: GitLab did not answer the lookup, so the issue is
+     unverified, not missing. Fix the cause, then rerun `validate`.
    - Author warnings: rerun `patch`, then `validate`.
    - Owner not assigned (only with `assign_owners: true`): the owner cannot read the GitLab project, or somebody changed
      the assignee. Give the owner access and rerun `migrate`, or accept it.
@@ -74,7 +77,8 @@ Read-only against both systems.
 
 ## 4. Outputs
 
-- `reports/validation.md`
+- `reports/validation.md`, which names the GitLab project it checked
+- `state/validation.yaml`, the record of that project and the start time
 - Final verdict and summary
 
 ## 5. Safety
@@ -87,6 +91,8 @@ Read-only against both systems.
 ## 6. Failure / retry
 
 - Validation is safe to rerun after any fix.
+- A result counts only for the GitLab project it checked. Validate again after
+  a new target, export or `migrate --execute`.
 - If the export is stale, rerun `trac2gitlab export` before validating.
 - If the target was partially migrated, rerun `migrate` first; completed objects
   are skipped.
