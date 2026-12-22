@@ -48,6 +48,9 @@ func TestTicketReferences(t *testing.T) {
 		"[comment:1:ticket:3](comment:1:ticket:3.md)": "[comment 1 of #3](" + issue3 + ")",
 		"[gone](ticket:9.md)":                         "[ticket:9 gone]",
 		"[see ticket:3](https://trac/x)":              "[see #3](https://trac/x)",
+		// The label of a link cannot hold another link.
+		"[see ticket:3#comment:2](https://trac/x)": "[see comment 2 of #3](https://trac/x)",
+		"[see comment:2:ticket:3](https://trac/x)": "[see comment 2 of #3](https://trac/x)",
 	} {
 		if got := r.Rewrite(in); got != want {
 			t.Errorf("Rewrite(%q) = %q, want %q", in, got, want)
@@ -66,16 +69,71 @@ func TestTicketReferences(t *testing.T) {
 	}
 }
 
+// ticket:N#comment:M is the same as comment:M:ticket:N. Other suffixes link to
+// the issue too.
+func TestTicketSuffixes(t *testing.T) {
+	r, err := Load(Options{Enabled: true, Tickets: []int64{1, 2}, BaseURL: "https://gl", ProjectPath: "g/p"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	const target = "(https://gl/g/p/-/issues/1)"
+	const comment = "[comment 2 of #1]" + target
+	for in, want := range map[string]string{
+		"ticket:1#comment:2":                        comment,
+		"ticket:#1#comment:2":                       comment,
+		"#1#comment:2":                              comment,
+		"[ticket:1#comment:2]":                      comment,
+		"[ticket:1#comment:2 x]":                    "[x]" + target,
+		"[x](ticket:1#comment:2.md)":                "[x]" + target, // older export
+		"[#1#comment:2 x]":                          "[x]" + target, // older import
+		"(ticket:1#comment:2), ticket:1#comment:2.": "(" + comment + "), " + comment + ".",
+		"**ticket:1#comment:2** ticket:1#comment:2: #1#comment:2? #2": "**" + comment + "** " + comment + ": " + comment + "? #2",
+		"ticket:1#comment:2,ticket:2":                                 comment + ",#2",
+		"| ticket:1#comment:2 | #1#comment:2|":                        "| " + comment + " | " + comment + "|",
+		"ticket:1#comment:2 `ticket:1#comment:2`":                     comment + " `ticket:1#comment:2`",
+		"ticket:1#anchor.":                                            "[#1#anchor]" + target + ".",
+		"ticket:1#größe":                                              "[#1#größe]" + target,
+		"ticket:1?x=1&y=2":                                            "[#1?x=1&y=2]" + target,
+		"[ticket:1?x=1 x]":                                            "[x]" + target,
+		"[ticket:1?x=(1),2 x]":                                        "[x]" + target,
+		"[#1?x=1 x]":                                                  "[x]" + target, // older import
+		"[ticket:1#comment:description x]":                            "[x]" + target,
+		"ticket:1#comment:description":                                "[#1#comment:description]" + target,
+		"is it ticket:1? or #1?":                                      "is it #1? or #1?",
+	} {
+		got := r.Rewrite(in)
+		if got != want {
+			t.Errorf("Rewrite(%q) = %q, want %q", in, got, want)
+		}
+		if again := r.RewriteTickets(got); again != got {
+			t.Errorf("RewriteTickets(%q) = %q, want it unchanged", got, again)
+		}
+	}
+	for _, in := range []string{
+		"ticket:9#comment:2", "[ticket:9#comment:2 x]", "#9#comment:2", "[#9#comment:2 x]", "ticket:9?x=1", "[ticket:9#a x]",
+		"!ticket:1#comment:2", "!ticket:#1#comment:2", "![ticket:1#comment:2 x]", `!\#1#comment:2`,
+		"`[ticket:1#comment:2 x]`", "https://trac/ticket:1#comment:2", "[#1 x]",
+	} {
+		if got := r.Rewrite(in); got != in {
+			t.Errorf("Rewrite(%q) = %q, want it unchanged", in, got)
+		}
+	}
+}
+
 func TestRewriteTitle(t *testing.T) {
 	r := testRefs()
 	for in, want := range map[string]string{
-		"ticket:3 and comment:2:ticket:1": "#5 and comment:2:ticket:1",
-		"see ticket:3 in wiki:my":         "see #5 in wiki:my",
-		"fix wiki:local-dev-setup#part":   "fix wiki:local-dev-setup#part",
-		"fix wiki:local-dev-setup":        "fix wiki:local-dev-setup",
-		`[wiki:"My Page" x]`:              `[wiki:"My Page" x]`,
-		"broken by changeset:abc1234":     "broken by changeset:abc1234",
-		"broken by [abc1234]":             "broken by [abc1234]",
+		"ticket:3 and comment:2:ticket:1":  "#5 and comment:2:ticket:1",
+		"see ticket:3 in wiki:my":          "see #5 in wiki:my",
+		"see ticket:3#comment:2, ticket:3": "see ticket:3#comment:2, #5",
+		"[ticket:3#comment:2 x]":           "[ticket:3#comment:2 x]",
+		"ticket:3?x=1":                     "ticket:3?x=1",
+		"#3#comment:2":                     "#3#comment:2",
+		"fix wiki:local-dev-setup#part":    "fix wiki:local-dev-setup#part",
+		"fix wiki:local-dev-setup":         "fix wiki:local-dev-setup",
+		`[wiki:"My Page" x]`:               `[wiki:"My Page" x]`,
+		"broken by changeset:abc1234":      "broken by changeset:abc1234",
+		"broken by [abc1234]":              "broken by [abc1234]",
 	} {
 		if got := r.RewriteTitle(in); got != want {
 			t.Errorf("RewriteTitle(%q) = %q, want %q", in, got, want)

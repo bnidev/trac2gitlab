@@ -46,8 +46,12 @@
 ## Reference rewriting
 
 - Code blocks, inline code and URLs are not rewritten.
-- `comment:2:ticket:3` links to the issue, not to the comment, because
-  descriptions are imported before comments. In an issue title it stays as text.
+- `comment:2:ticket:3` and `ticket:3#comment:2` link to the issue, not to the
+  comment, because descriptions are imported before comments. In an issue title
+  they stay as text.
+- Other additions to a ticket number, such as `ticket:3#anchor` or
+  `ticket:3?x=1`, also link to the issue. Without a label, the link text shows
+  the addition: `#3#anchor`.
 - Issue titles cannot hold links. Only `ticket:3` becomes `#3` there; wiki and
   changeset references stay as text.
 - A rerun also rewrites the ticket references of comments that an older version

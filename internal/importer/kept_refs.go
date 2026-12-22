@@ -145,8 +145,9 @@ func KeptReferences(cfg *config.Config) ([]trac.ConversionWarning, error) {
 var reKeptRef = regexp.MustCompile(`\[\[[\w/+.-]+\??\(.*?\)\]\]|\]\([^)\n]*\)|https?://\S+` +
 	`|\b(?:raw-)?attachment:(?:"[^"\n]+"[^\s\])|]*|[^\s\])|"]+)` +
 	`|(?i:(!?\bchangeset:"?[0-9a-f]+[^\s\])|]*)` +
-	`|(!?\b(?:comment:\w+:)?ticket:#?\d+)` +
-	`|(!?\bwiki:[^\s\])|]+))`)
+	`|(!?\b(?:comment:\w+:)?ticket:#?\d+(?:` + references.TicketSuffix + `)?|\B#\d+#comment:\d+)` +
+	`|(!?\bwiki:[^\s\])|]+)` +
+	`|\[((?:comment:\w+:)?ticket:#?\d+[#?][^\s\[\]]*))`)
 
 // keptReferences returns a message for each ticket, changeset and wiki reference
 // still in the text the import writes. Code and escaped links are left out. tracLinks is false when
@@ -160,6 +161,7 @@ func keptReferences(text string, tracLinks bool) []string {
 		"no commit for it in the changeset mapping",
 		"not in the ticket mapping",
 		noWikiPage,
+		"not in the ticket mapping",
 	}
 	utils.OutsideEscapes(text, func(text string) string {
 		for _, link := range references.WikiLinks(text) {

@@ -113,3 +113,39 @@ func TestWikiTicketReferences(t *testing.T) {
 		t.Fatalf("content %q after %d writes, want %q after 1", content, writes, "see #1\n")
 	}
 }
+
+// Older versions made [#1#comment:2 x] of [ticket:1#comment:2 x].
+func TestHalfConvertedTicketReferencesOnRerun(t *testing.T) {
+	const raw = "[ticket:1#comment:2 x] ticket:1#comment:2 ticket:1#a [ticket:1?b=1 y]"
+	const half = "[#1#comment:2 x] #1#comment:2 #1#a [#1?b=1 y]"
+	fake := &fakeTarget{milestoneState: "active"}
+	client, cfg := targetFixture(t, fake.mux())
+	cfg.References.Enabled, cfg.GitLab.ProjectPath = true, "g/p"
+	writeFixture(t, filepath.Join(cfg.ExportOptions.ExportDir, "tickets", "ticket-1.json"), `{"ID":1,"TimeCreated":"2020-01-02T03:04:05Z","TimeChanged":"2020-01-02T03:04:05Z",
+		"Attributes":{"summary":"T","description":"`+raw+`"},"Comments":[{"Time":"2020-01-03T00:00:00Z","Author":"ann","Field":"comment","OldValue":"1","NewValue":"`+raw+`"}]}`)
+	run := func() {
+		t.Helper()
+		if res, err := ImportIssues(client, cfg); err != nil || res.Failed != 0 {
+			t.Fatalf("issues: %+v, %v", res, err)
+		}
+		if res, err := ImportNotes(client, cfg); err != nil || res.Failed != 0 {
+			t.Fatalf("notes: %+v, %v", res, err)
+		}
+	}
+	run()
+	description, note := fake.issue["description"].(string), fake.notes[0].Body
+	target := "(" + cfg.GitLab.BaseURL + "/g/p/-/issues/1)"
+	want := "[x]" + target + " [comment 2 of #1]" + target + " [#1#a]" + target + " [y]" + target
+	if !strings.HasPrefix(description, want) || !strings.HasPrefix(note, want) {
+		t.Fatalf("description %q, note %q, want %q", description, note, want)
+	}
+	fake.issue["description"] = strings.Replace(description, want, half, 1)
+	fake.notes[0].Body = strings.Replace(note, want, half, 1)
+	puts := fake.notePuts
+	for range 2 {
+		run()
+		if fake.issue["description"] != description || len(fake.notes) != 1 || fake.notes[0].Body != note || fake.notePuts != puts+1 {
+			t.Fatalf("description %q, notes %+v after %d updates", fake.issue["description"], fake.notes, fake.notePuts-puts)
+		}
+	}
+}
