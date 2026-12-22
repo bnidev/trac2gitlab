@@ -146,6 +146,12 @@ Unresolved authors are skipped and already have an explicit
 `Originally by ...` footer. The script does not change assignees: `migrate` sets
 those.
 
+If no author of an issue or comment is mapped to an existing GitLab user, there
+is nothing to change.
+The CLI and the wizard then give the reason instead of a script. Go on to the
+validation. To restore authors, map them in `mappings/users.yaml`, run
+`migrate --execute` again to remove their footers, then run `patch` again.
+
 ## Validation
 
 ```bash
