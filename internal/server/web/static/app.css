@@ -267,6 +267,8 @@ details[open] summary{margin-bottom:10px}
 
 @media (max-width:1180px){
   .main{flex-direction:column}
+  /* As wide as the window, not as its widest table: .table-wrap scrolls instead. */
+  .work{width:100%}
   .aside{position:static;width:100%;max-width:880px}
 }
 @media (max-width:820px){
