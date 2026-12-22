@@ -271,8 +271,11 @@ func uploadWikiAttachments(client *gitlab.Client, projectID any, cfg *config.Con
 	return nil
 }
 
+// wikiAttachmentKey is the key of a page's attachment. Trac's XML-RPC returns
+// the file name with the page in front (Page/file.png), the page text has only
+// the file name, so both forms give the same key.
 func wikiAttachmentKey(page, filename string) string {
-	return page + "|" + filename
+	return page + "|" + strings.TrimPrefix(filename, page+"/")
 }
 
 // resolveWikiAttachmentRefs points [[Image(file)]] and attachment:"file" in a
