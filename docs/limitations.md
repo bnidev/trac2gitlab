@@ -103,6 +103,9 @@ show up before the import, and one that a new mapping resolves is gone.
 
 - Explicit heading anchors (`== Install == #setup`) are dropped. GitLab makes
   its own anchors from the heading text, so links to the old anchor break.
+  Exports of older versions also dropped a ticket number at the end of a heading
+  without closing equals signs (`== Fix #1`). Run the export again, then the
+  import.
 - As in Trac, a line that starts with spaces, one to six `=` and another space is
   a heading. So an indented line such as `  = 5` becomes one too. To keep
   such text, put it into a code block in Trac. Exports of older versions did not
