@@ -43,6 +43,31 @@ func TestConvertHeadings(t *testing.T) {
 	})
 }
 
+// A Markdown heading is one line. Trac shows [[BR]] in a heading as a space.
+func TestConvertHeadingLineBreaks(t *testing.T) {
+	runConversionCases(t, map[string]conversionCase{
+		"middle":              {in: "== one [[BR]] two ==", want: "## one two"},
+		"lower case":          {in: "== one [[br]] two ==", want: "## one two"},
+		"several":             {in: "== one [[BR]] two [[BR]][[br]] three ==", want: "## one two three"},
+		"no spaces":           {in: "== one[[BR]]two ==", want: "## one two"},
+		"start":               {in: "== [[BR]] one ==", want: "## one"},
+		"end":                 {in: "== one [[BR]] ==", want: "## one"},
+		"end, no closer":      {in: "== one [[BR]]", want: "## one"},
+		"after the closer":    {in: "== one ==[[BR]]\ntext", want: "## one\ntext"},
+		"no closer":           {in: "== one [[BR]] two", want: "## one two"},
+		"indented":            {in: "  == one [[BR]] two ==", want: "## one two"},
+		"indented, at end":    {in: "  == one == [[BR]]", want: "## one"},
+		"anchor":              {in: "== one [[BR]] two == #a", want: "## one two", warnings: 1},
+		"indented, anchor":    {in: " == one [[BR]] two == #a", want: "## one two", warnings: 1},
+		"ticket before it":    {in: "== Fix #12 [[BR]]", want: "## Fix #12"},
+		"inline code":         {in: "== `a[[BR]]b` {{{c[[BR]]d}}} ==", want: "## `a[[BR]]b` `c[[BR]]d`"},
+		"escaped":             {in: "== one ![[BR]] two ==", want: "## one ![[BR]] two"},
+		"bold":                {in: "== '''a[[BR]]b''' ==", want: "## **a b**"},
+		"windows lines":       {in: "== one [[BR]] two ==\r\nx[[BR]]y\r\n", want: "## one two\r\nx  \ny\r\n"},
+		"windows, at the end": {in: "== one ==[[BR]]\r\nx", want: "## one\r\nx"},
+	})
+}
+
 // As in Trac, a heading can be indented. Then it needs whitespace after the
 // equals signs.
 func TestConvertIndentedHeadings(t *testing.T) {
