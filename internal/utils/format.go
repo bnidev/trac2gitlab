@@ -49,6 +49,9 @@ func ConvertTracToMarkdown(input string) (string, []string) {
 		return code.keep("`" + span + "`")
 	})
 
+	// A leading ! is Trac's escape: the link or macro after it stays text.
+	input = keepEscapedLinks(input, &code)
+
 	warnMacros(input, code.restore, warn)
 	input = convertHeadings(input, warn)
 
@@ -73,11 +76,8 @@ func ConvertTracToMarkdown(input string) (string, []string) {
 	input = regexp.MustCompile(`\[(https?://[^\s\]]+)\s+([^\]]+)\]`).ReplaceAllString(input, `[$2]($1)`)
 
 	// Wiki links: [[wiki:Page|Label]] before [wiki:Page Label], which would
-	// match inside the double brackets. A leading ! is Trac's escape.
+	// match inside the double brackets.
 	input = reWikiDoubleLink.ReplaceAllStringFunc(input, func(m string) string {
-		if m[0] == '!' {
-			return code.keep(m)
-		}
 		parts := reWikiDoubleLink.FindStringSubmatch(m)
 		return wikiLink(parts[1], parts[2])
 	})
@@ -122,7 +122,7 @@ var (
 	reBlockAfter   = regexp.MustCompile("(\x01\\d+\x01)[ \t]*([^\\s])")
 	reTracLink     = regexp.MustCompile(`\[\[([^\]()|]+)(?:\|([^\]]+))?\]\]`)
 	reTableRow     = regexp.MustCompile(`^\s*\|\|.*\|\|\s*$`)
-	reTracEscape   = regexp.MustCompile(`(^|\s)!(\w)`)
+	reTracEscape   = regexp.MustCompile(`(^|\s)!(\w[\w-]*:?)`)
 	reListItem     = regexp.MustCompile(`^( *)([*-]|\d+\.|[a-zA-Z]\.|[ivxIVX]{1,5}\.)[ \t]+(.*)$`)
 	reLetterMarker = regexp.MustCompile(`^[a-zA-Z]+\.$`)
 	// {{{#!name args}}} opening a block, on one line or with #!name on the next.
@@ -396,7 +396,7 @@ func convertTracLinks(input string) string {
 // Trac takes double or single quotes around a page name.
 var (
 	reWikiLink       = regexp.MustCompile(`\[wiki:("[^"\n]+"|'[^'\n]+'|[^\s\]]+)(?:\s+([^\]]+))?\]`)
-	reWikiDoubleLink = regexp.MustCompile(`!?\[\[wiki:("[^"\n]+"|'[^'\n]+'|[^\]|\n]+)\s*(?:\|([^\]]*))?\]\]`)
+	reWikiDoubleLink = regexp.MustCompile(`\[\[wiki:("[^"\n]+"|'[^'\n]+'|[^\]|\n]+)\s*(?:\|([^\]]*))?\]\]`)
 )
 
 // wikiLink returns the Markdown link for a Trac wiki target: [Label](Page.md),
@@ -509,7 +509,13 @@ func parseTableRow(line string) []tableCell {
 			header = true
 			p = strings.TrimSpace(strings.Trim(p, "="))
 		}
-		p = reTracEscape.ReplaceAllString(p, "$1$2")
+		// !WikiWord. Not !wiki:Page: without the ! the import would link it.
+		p = reTracEscape.ReplaceAllStringFunc(p, func(m string) string {
+			if strings.HasSuffix(m, ":") {
+				return m
+			}
+			return strings.Replace(m, "!", "", 1)
+		})
 		cells = append(cells, tableCell{text: p, header: header})
 	}
 	return cells

@@ -144,9 +144,9 @@ func (r *Refs) Rewrite(text string) string {
 	if r == nil || !r.enabled || text == "" {
 		return text
 	}
-	return utils.OutsideCode(text, func(s string) string {
+	return utils.EscapeLinks(utils.OutsideEscapes(text, func(s string) string {
 		return r.rewriteText(r.rewriteTickets(s, true))
-	})
+	}))
 }
 
 // RewriteTitle is Rewrite for an issue title, which cannot hold links: only
@@ -155,7 +155,7 @@ func (r *Refs) RewriteTitle(text string) string {
 	if r == nil || !r.enabled || text == "" {
 		return text
 	}
-	return utils.OutsideCode(text, func(s string) string {
+	return utils.OutsideEscapes(text, func(s string) string {
 		return r.rewriteTickets(s, false)
 	})
 }
@@ -165,7 +165,7 @@ func (r *Refs) RewriteTickets(text string) string {
 	if r == nil || !r.enabled || text == "" {
 		return text
 	}
-	return utils.OutsideCode(text, func(s string) string { return r.rewriteTickets(s, true) })
+	return utils.EscapeLinks(utils.OutsideEscapes(text, func(s string) string { return r.rewriteTickets(s, true) }))
 }
 
 var (
