@@ -77,7 +77,10 @@ func ConvertTracToMarkdown(input string) (string, []string) {
 	// a line, and before lists, which can be part of a definition.
 	input = convertDefinitions(input, &code, blocks)
 
-	// Line breaks
+	// Line breaks. A table row stays on one line, so it gets <br>.
+	input = reTableRow.ReplaceAllStringFunc(input, func(row string) string {
+		return strings.NewReplacer("[[BR]]", "<br>", "[[br]]", "<br>").Replace(row)
+	})
 	input = strings.ReplaceAll(input, "[[BR]]", "  \n")
 	input = strings.ReplaceAll(input, "[[br]]", "  \n")
 
@@ -117,11 +120,9 @@ func ConvertTracToMarkdown(input string) (string, []string) {
 		return reIndented.ReplaceAllString(line, "> $1")
 	})
 
-	// Inline code comes back before tables, which escape | inside cells.
-	input = code.restoreFrom(input, blocks)
-
-	// Tables: ||cell||cell|| (after inline conversions so cells are markdown)
-	input = convertTables(input)
+	// Tables: ||cell||cell|| (after inline conversions so cells are markdown).
+	// Inline code comes back inside the cells: a || in it does not part them.
+	input = convertTables(input, func(cell string) string { return code.restoreFrom(cell, blocks) })
 
 	return code.restoreFrom(input, 0), warnings
 }
@@ -136,10 +137,13 @@ var (
 	reBlockAfter   = regexp.MustCompile("(\x01\\d+\x01)[ \t]*([^\\s])")
 	reTracLink     = regexp.MustCompile(`\[\[([^\]()|]+)(?:\|([^\]]+))?\]\]`)
 	reIndented     = regexp.MustCompile(`(?m)^ {2,}(.+)$`)
-	reTableRow     = regexp.MustCompile(`^\s*\|\|.*\|\|\s*$`)
-	reTracEscape   = regexp.MustCompile(`(^|\s)!(\w[\w-]*:?)`)
+	reTracEscape   = regexp.MustCompile(`(^|\s|<br>)!(\w[\w-]*:?)`)
 	reListItem     = regexp.MustCompile(`^( *)([*-]|\d+\.|[a-zA-Z]\.|[ivxIVX]{1,5}\.)[ \t]+(.*)$`)
 	reLetterMarker = regexp.MustCompile(`^[a-zA-Z]+\.$`)
+	// As in Trac, a line that starts with || is a table row. The bars at its end
+	// are optional; a backslash right after them continues the row.
+	reTableRow    = regexp.MustCompile(`(?m)^[ \t]*\|\|.*$`)
+	reTableRowEnd = regexp.MustCompile(`\|\|=?\s*(\\?)$`)
 	// {{{#!name args}}} opening a block, on one line or with #!name on the next.
 	reWrapperOpen   = regexp.MustCompile(`^\s*{{{\s*#!(\w+)((?:\s.*)?)$`)
 	reProcessorLine = regexp.MustCompile(`^\s*#!(\w+)((?:\s.*)?)$`)
@@ -458,8 +462,8 @@ type tableCell struct {
 // convertTables rewrites runs of ||...|| rows as GitHub-flavoured tables. GitLab
 // takes a table right after a quote or list item for a part of its text, and text
 // right after a table for a row, so blank lines part them. Lines inside a fenced
-// code block are left untouched.
-func convertTables(input string) string {
+// code block are left untouched. restore puts the inline code back into a cell.
+func convertTables(input string, restore func(string) string) string {
 	lines := strings.Split(input, "\n")
 	var out []string
 	inFence := false
@@ -482,7 +486,7 @@ func convertTables(input string) string {
 		if len(out) > 0 && !isBlank(out[len(out)-1]) {
 			out = append(out, "")
 		}
-		out = append(out, renderTable(lines[i:j])...)
+		out = append(out, renderTable(joinTableRows(lines[i:j]), restore)...)
 		if j < len(lines) && !isBlank(lines[j]) {
 			out = append(out, "")
 		}
@@ -491,7 +495,27 @@ func convertTables(input string) string {
 	return strings.Join(out, "\n")
 }
 
-func renderTable(rows []string) []string {
+// joinTableRows takes the bars off the end of the rows and puts a row that is
+// continued with a backslash together with the next one.
+func joinTableRows(lines []string) []string {
+	var rows []string
+	continued := false
+	for _, line := range lines {
+		row, next := strings.TrimLeft(strings.TrimSuffix(line, "\r"), " \t"), false
+		if end := reTableRowEnd.FindStringSubmatchIndex(row); end != nil {
+			row, next = row[:end[0]], end[2] < end[3]
+		}
+		if continued {
+			rows[len(rows)-1] += "||" + strings.TrimPrefix(row, "||")
+		} else {
+			rows = append(rows, row)
+		}
+		continued = next
+	}
+	return rows
+}
+
+func renderTable(rows []string, restore func(string) string) []string {
 	parsed := make([][]tableCell, 0, len(rows))
 	cols := 0
 	for _, r := range rows {
@@ -510,7 +534,7 @@ func renderTable(rows []string) []string {
 			if c < len(cells) {
 				text, header = cells[c].text, cells[c].header
 			}
-			text = strings.ReplaceAll(text, "|", `\|`)
+			text = strings.ReplaceAll(restore(text), "|", `\|`)
 			if header && ri > 0 {
 				text = "**" + text + "**"
 			}
@@ -529,11 +553,9 @@ func renderTable(rows []string) []string {
 	return out
 }
 
-func parseTableRow(line string) []tableCell {
-	line = strings.TrimSpace(line)
-	line = strings.TrimPrefix(line, "||")
-	line = strings.TrimSuffix(line, "||")
-	parts := strings.Split(line, "||")
+// parseTableRow splits a row without the bars at its end into cells.
+func parseTableRow(row string) []tableCell {
+	parts := strings.Split(strings.TrimPrefix(row, "||"), "||")
 	cells := make([]tableCell, 0, len(parts))
 	for _, p := range parts {
 		p = strings.TrimSpace(p)
