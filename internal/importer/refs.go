@@ -1,8 +1,12 @@
 package importer
 
 import (
+	"fmt"
 	"log/slog"
+	"os"
 	"path/filepath"
+	"strconv"
+	"strings"
 
 	"github.com/bnidev/trac2gitlab/internal/config"
 	"github.com/bnidev/trac2gitlab/internal/references"
@@ -22,8 +26,13 @@ func loadReferences(cfg *config.Config) (*references.Refs, error) {
 	if err != nil {
 		return nil, err
 	}
+	tickets, err := exportedTicketIDs(filepath.Join(cfg.ExportOptions.ExportDir, "tickets"))
+	if err != nil {
+		return nil, err
+	}
 	return references.Load(references.Options{
 		Enabled:        cfg.References.Enabled,
+		Tickets:        tickets,
 		TicketsFile:    cfg.References.TicketsFile,
 		ChangesetsFile: cfg.References.ChangesetsFile,
 		WikiFile:       cfg.References.WikiFile,
@@ -31,6 +40,26 @@ func loadReferences(cfg *config.Config) (*references.Refs, error) {
 		BaseURL:        cfg.GitLab.BaseURL,
 		ProjectPath:    cfg.GitLab.ProjectPath,
 	})
+}
+
+// exportedTicketIDs reads the ticket IDs from the names of the exported files,
+// ticket-<id>.json.
+func exportedTicketIDs(dir string) ([]int64, error) {
+	entries, err := os.ReadDir(dir)
+	if os.IsNotExist(err) {
+		return nil, nil
+	}
+	if err != nil {
+		return nil, fmt.Errorf("list exported tickets: %w", err)
+	}
+	var ids []int64
+	for _, entry := range entries {
+		name := strings.TrimSuffix(strings.TrimPrefix(entry.Name(), "ticket-"), ".json")
+		if id, err := strconv.ParseInt(name, 10, 64); err == nil && entry.Name() == fmt.Sprintf("ticket-%d.json", id) {
+			ids = append(ids, id)
+		}
+	}
+	return ids, nil
 }
 
 // wikiPageNames lists the exported pages that will exist in GitLab. Pages
