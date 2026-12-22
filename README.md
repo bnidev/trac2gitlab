@@ -134,8 +134,9 @@ references:
 - `hg-changesets.json`: `{"changesets": {"<hg-node>": "<git-sha>"}}`
 - `wiki-pages.json`: `{"pages": {"Trac Page": "gitlab-slug"}}` (optional overrides)
 
-Wiki links (`wiki:Page`, `[wiki:Page]`, `[Label](Page.md)`) are rewritten using
-the exported page names plus optional overrides. Missing pages are left alone.
+Wiki links (`wiki:Page`, `[wiki:Page]`, `[wiki:"Page Name#section" Label]`,
+`[Label](Page.md)`) are rewritten using the exported page names plus optional
+overrides. Missing pages are left alone.
 
 Missing files are allowed: ticket references stay unchanged, and changeset
 references are left as-is. Fenced code blocks are not rewritten.
