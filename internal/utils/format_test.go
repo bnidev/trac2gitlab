@@ -20,6 +20,32 @@ func TestTracToMarkdownTables(t *testing.T) {
 	}
 }
 
+func TestIndentedTables(t *testing.T) {
+	const table = "| c | d |\n| --- | --- |\n| e | f |"
+	for name, tc := range map[string]struct{ in, want string }{
+		"two spaces":            {"  ||c||d||\n  ||e||f||", table},
+		"tabs":                  {"\t||c||d||\n\t||e||f||", table},
+		"different indentation": {"    ||c||d||\n ||e||f||", table},
+		"header cells":          {"  ||= c =||= d =||\n  ||e||f||", table},
+		"links, code and pipe":  {"  ||[wiki:P l]||{{{a|b}}}||x|y||", "| [l](P.md) | `a\\|b` | x\\|y |\n| --- | --- | --- |"},
+		"windows line ends":     {"text\r\n  ||c||d||\r\n  ||e||f||\r\n\r\nz", "text\r\n\n" + table + "\n\r\nz"},
+		"between paragraphs":    {"text\n  ||c||d||\n  ||e||f||\nz", "text\n\n" + table + "\n\nz"},
+		"inside a quote":        {"  q\n  ||c||d||\n  ||e||f||\n  r", "> q\n\n" + table + "\n\n> r"},
+		"after a citation":      {"> q\n  ||c||d||\n  ||e||f||", "> q\n\n" + table},
+		"in a list item":        {" * l\n   ||c||d||\n   ||e||f||\n * m", "* l\n\n" + table + "\n\n* m"},
+		"after a definition":    {" a:: x\n   ||c||d||\n   ||e||f||\n b:: y", "a\n: x\n\n" + table + "\n\nb\n: y"},
+		"code block":            {"{{{\n  ||c||d||\n}}}", "```\n  ||c||d||\n```"},
+		"citation":              {"> ||c||d||", "> ||c||d||"},
+		"quote, no table":       {"  a || b\n    c\n   ", "> a || b\n> c\n>  "},
+	} {
+		t.Run(name, func(t *testing.T) {
+			if got := TracToMarkdown(tc.in); got != tc.want {
+				t.Errorf("got  %q\nwant %q", got, tc.want)
+			}
+		})
+	}
+}
+
 func TestTracToMarkdownLinks(t *testing.T) {
 	cases := map[string]string{
 		"see [[#Sec|below]]":         "see [below](#Sec)",
