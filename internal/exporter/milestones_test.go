@@ -49,10 +49,10 @@ func TestExportMilestonesNameWithSlash(t *testing.T) {
 		t.Fatalf("ExportMilestones: %v", err)
 	}
 
-	path := filepath.Join(dir, "milestones", "milestone-Project Matrix CR 11-2026.json")
+	path := filepath.Join(dir, "milestones", "milestone-Project Matrix CR 11%2F2026.json")
 	data, err := os.ReadFile(path)
 	if err != nil {
-		t.Fatalf("expected sanitized milestone file: %v", err)
+		t.Fatalf("expected escaped milestone file: %v", err)
 	}
 	if !strings.Contains(string(data), `"name": "Project Matrix CR 11/2026"`) {
 		t.Fatalf("milestone name not preserved in body: %s", data)
