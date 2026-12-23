@@ -45,7 +45,7 @@ func TestExportMilestonesNameWithSlash(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err := ExportMilestones(client, cfg); err != nil {
+	if _, err := ExportMilestones(client, cfg); err != nil {
 		t.Fatalf("ExportMilestones: %v", err)
 	}
 

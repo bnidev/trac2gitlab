@@ -60,7 +60,7 @@ func TestExportWikiReportsLatestVersionOnly(t *testing.T) {
 			}
 			var warnings ConversionWarnings
 			client.SetConversionWarningHandler(warnings.Add)
-			if _, err := ExportWiki(client, &cfg); err != nil {
+			if _, _, err := ExportWiki(client, &cfg); err != nil {
 				t.Fatal(err)
 			}
 			got, err := warnings.Write(cfg.ExportOptions.ExportDir)

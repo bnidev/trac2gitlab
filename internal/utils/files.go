@@ -10,6 +10,11 @@ import (
 
 // ReadFilesFromDir reads all files with the given extension from the specified directory.
 func ReadFilesFromDir(dirPath string, fileType string, warnWriter io.Writer) ([][]byte, error) {
+	return ReadMatchingFiles(dirPath, fileType, warnWriter, func(string) bool { return true })
+}
+
+// ReadMatchingFiles is ReadFilesFromDir for the files whose name keep accepts.
+func ReadMatchingFiles(dirPath string, fileType string, warnWriter io.Writer, keep func(name string) bool) ([][]byte, error) {
 	allowedTypes := map[string]bool{".json": true, ".md": true}
 	if fileType == "" {
 		fileType = ".json"
@@ -31,7 +36,7 @@ func ReadFilesFromDir(dirPath string, fileType string, warnWriter io.Writer) ([]
 		if entry.IsDir() {
 			continue
 		}
-		if strings.HasSuffix(entry.Name(), fileType) {
+		if strings.HasSuffix(entry.Name(), fileType) && keep(entry.Name()) {
 			fullPath := filepath.Join(dirPath, entry.Name())
 			content, err := os.ReadFile(fullPath)
 			if err != nil {

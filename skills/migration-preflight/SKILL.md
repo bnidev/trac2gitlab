@@ -33,7 +33,7 @@ cannot preserve them, the migration must not start. There is no
    | Verdict | Meaning | Action |
    |---|---|---|
    | `READY` | all checks pass | proceed |
-   | `READY WITH WARNINGS` | non-empty target, incomplete export, wiki pages included again since the last export (rerun `export`), unresolved users, mapped GitLab usernames that do not exist, plugin version, etc. | list every warning and get explicit acceptance |
+   | `READY WITH WARNINGS` | non-empty target, incomplete export, wiki pages included again since the last export (rerun `export`), Trac returned no tickets, milestones or wiki pages although `data/` has some (check the Trac user's permissions), unresolved users, mapped GitLab usernames that do not exist, plugin version, etc. | list every warning and get explicit acceptance |
    | `NOT READY` | Trac unreachable/methods missing, GitLab unreachable, identity file missing or unusable, target content (issue, milestone, or wiki page) would be overwritten, Trac wiki pages that would become the same GitLab page | stop; fix and rerun |
    | `BLOCKED` | current role cannot set historical timestamps | stop; no target writes |
 
@@ -81,8 +81,8 @@ cannot preserve them, the migration must not start. There is no
      edit `data/trac-milestones.json` or `data/trac-wiki-pages.json` to get past
      this check.
    - If preflight names Trac wiki pages that would become the same GitLab page,
-     stop and ask the user which way to go: they rename one in Trac, then delete
-     `data/wiki` and export again, or they choose one to leave out with
+     stop and ask the user which way to go: they rename one in Trac
+     and export again, or they choose one to leave out with
      `wiki_exclude`. Do not choose the page yourself; its content is not migrated.
 
 7. **Report and hand off.** Summarise: verdict, role, warnings, unresolved users,

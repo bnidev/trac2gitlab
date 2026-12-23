@@ -961,6 +961,7 @@ async function loadExportCounts() {
     renderConversion(sum.exists ? sum.conversion : null);
     renderChangesets(sum.exists ? sum.changesets : null);
     renderIncludedAgain(sum.exists ? sum.includedAgain : "");
+    renderGone(sum.exists ? sum : null);
     if (!sum.exists) { el.hidden = true; return; }
     el.textContent = "Exported: " + sum.tickets + " tickets, " + sum.comments + " comments, " +
       sum.attachments + " attachments, " + sum.wikiPages + " wiki pages" +
@@ -968,8 +969,16 @@ async function loadExportCounts() {
     el.hidden = false;
   } catch {
     if (seq !== countsSeq) return;
-    el.hidden = true; renderConversion(null); renderChangesets(null); renderIncludedAgain("");
+    el.hidden = true; renderConversion(null); renderChangesets(null); renderIncludedAgain(""); renderGone(null);
   }
+}
+
+// renderGone says what data/ still has but Trac does not, and which kinds Trac
+// returned none of.
+function renderGone(sum) {
+  const el = $("goneInfo"), texts = [sum?.goneDoubt, sum?.gone].filter(Boolean);
+  if (texts.length) setNote(el, sum.goneDoubt ? "warn" : "", texts.join(". ") + ".");
+  else el.hidden = true;
 }
 
 // renderIncludedAgain names wiki pages that need a new export: at the top of the

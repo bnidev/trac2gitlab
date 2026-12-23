@@ -3,13 +3,10 @@ package importer
 import (
 	"encoding/json"
 	"fmt"
-	"os"
-	"path/filepath"
 	"strings"
 
 	"github.com/bnidev/trac2gitlab/internal/config"
 	"github.com/bnidev/trac2gitlab/internal/references"
-	"github.com/bnidev/trac2gitlab/internal/utils"
 )
 
 // maxTitle is the longest issue title GitLab accepts, in characters.
@@ -34,7 +31,7 @@ func LongTitles(cfg *config.Config) ([]int, error) {
 	if err != nil {
 		return nil, err
 	}
-	files, err := utils.ReadFilesFromDir(filepath.Join(cfg.ExportOptions.ExportDir, "tickets"), ".json", os.Stderr)
+	files, err := ReadTickets(cfg)
 	if err != nil {
 		return nil, fmt.Errorf("read tickets: %w", err)
 	}

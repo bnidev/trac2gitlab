@@ -4,7 +4,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	"os"
+	"io/fs"
 	"path/filepath"
 	"sort"
 	"strings"
@@ -13,7 +13,6 @@ import (
 	gitlabClient "gitlab.com/gitlab-org/api/client-go"
 
 	"github.com/bnidev/trac2gitlab/internal/config"
-	"github.com/bnidev/trac2gitlab/internal/utils"
 	"github.com/bnidev/trac2gitlab/pkg/gitlab"
 )
 
@@ -59,10 +58,12 @@ func CheckTarget(client *gitlab.Client, cfg *config.Config, projectID any, issue
 	}
 
 	present := 0
-	ticketsDir := filepath.Join(cfg.ExportOptions.ExportDir, "tickets")
-	if _, err := os.Stat(ticketsDir); err == nil && len(issues) > 0 {
-		tickets, err := utils.ReadFilesFromDir(ticketsDir, ".json", os.Stderr)
-		if err != nil {
+	if len(issues) > 0 {
+		in := LoadInTrac(cfg)
+		// Also those gone from Trac: an issue of one shows that this migration
+		// wrote to the target.
+		tickets, err := readTicketFiles(cfg, func(string) bool { return true })
+		if err != nil && !errors.Is(err, fs.ErrNotExist) {
 			return 0, fmt.Errorf("read tickets: %w", err)
 		}
 		for _, data := range tickets {
@@ -79,7 +80,9 @@ func CheckTarget(client *gitlab.Client, cfg *config.Config, projectID any, issue
 				present++
 				continue
 			}
-			conflicts = append(conflicts, fmt.Sprintf("issue #%d %q", issue.IID, issue.Title))
+			if !in.TicketGone(issue.IID) { // nothing is written there
+				conflicts = append(conflicts, fmt.Sprintf("issue #%d %q", issue.IID, issue.Title))
+			}
 		}
 	}
 
@@ -125,7 +128,7 @@ func foreignContent(conflicts []string) string {
 // wikiConflicts lists the wiki pages this migration did not create and, as whole
 // messages, the Trac pages that would overwrite each other's GitLab page.
 func wikiConflicts(client *gitlab.Client, cfg *config.Config, projectID any) (foreign, problems []string, err error) {
-	exported, err := CollectWikiPages(filepath.Join(cfg.ExportOptions.ExportDir, "wiki"))
+	exported, err := WikiPages(cfg)
 	if err != nil || len(exported) == 0 {
 		return nil, nil, err
 	}
@@ -145,7 +148,7 @@ func wikiConflicts(client *gitlab.Client, cfg *config.Config, projectID any) (fo
 	if err != nil {
 		return nil, nil, err
 	}
-	owners, err := LoadWikiOwners(cfg, TargetKey(project), exported)
+	owners, err := LoadWikiOwners(cfg, TargetKey(project))
 	if err != nil {
 		return nil, nil, err
 	}

@@ -109,6 +109,42 @@ dry-run, Execute, the wizard and `reports/validation.md` say how many there are:
 - The mapping has no repository names. If several repositories share a revision
   number, use hashes.
 
+## Content deleted or renamed in Trac
+
+If you export more than once, tickets, milestones and wiki pages can disappear from
+Trac in between. An export never deletes files, so theirs stay in `data/`. The import,
+`validate` and all counts leave them out: they use what the last complete export found
+in Trac. The export and `migrate` logs, the wizard's Export step and the validation
+report name what is left out. The verdict does not change because of it.
+
+- A renamed wiki page is imported under its new name only. If a page was deleted and
+  created again, its old versions are not used.
+- References to a ticket or page that is gone stay as text. A deleted ticket leaves a
+  gap in the issue numbers.
+- What an earlier import already created in GitLab stays there. `migrate` and `patch`
+  do not change it, `validate` does not check it, and the mapping files keep its
+  entries. Delete it in GitLab yourself if you do not want it.
+- If only the upper and lower case of a page name changed after the page was imported,
+  or a space became a dash, the new name needs the same GitLab page. `migrate` then
+  stops and asks you to rename or delete that page in GitLab.
+- Comments and attachments deleted from an existing ticket or page are not imported.
+  If they were imported before, they stay in GitLab.
+
+The list of what is in Trac is in `data/export-index.json`. All files in `data/` are
+used, as if nothing were gone, in these cases:
+
+- The last export failed or was interrupted. Run it again until it is complete.
+- The last export was made by an older version, or the list cannot be read.
+- Trac returned no tickets, no milestones or no wiki pages at all. Often the Trac user
+  lacks a permission. This applies only to that kind, and the wizard, preflight and
+  `validate` warn about it.
+
+An export with `include_wiki: false` does not read the wiki. What the export before it
+found still counts. Closed tickets count as existing with
+`include_closed_tickets: false`.
+
+If something is left out that is still in Trac, check that the Trac user can see it.
+
 ## Markup conversion
 
 The export converts TracWiki markup to GitLab Markdown. What it cannot convert
@@ -237,7 +273,7 @@ show up before the import, and one that a new mapping resolves is gone.
   case. So Trac pages such as `My Page` and `My-Page`, or `Start` and `start`,
   cannot both exist there. Preflight, and `migrate` with or without `--execute`,
   name these pages and stop before anything is written. Either rename one of them
-  in Trac, delete `data/wiki` and export again, or leave one out with
+  in Trac and export again, or leave one out with
   [`wiki_exclude`](configuration.md#skipping-wiki-pages). If the names differ only
   in case, links to the page you leave out open the other one.
 - `migrate` does not overwrite a wiki page that it imported from another Trac page,

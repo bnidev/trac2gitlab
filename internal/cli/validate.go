@@ -48,6 +48,9 @@ func validateCmd(ctx *app.AppContext) *cobra.Command {
 			if report.IncludedAgain != "" {
 				fmt.Printf("  export:      %s\n", report.IncludedAgain)
 			}
+			if report.Gone != "" {
+				fmt.Printf("  gone:        %s\n", report.Gone)
+			}
 			fmt.Printf("  report:      %s\n", path)
 
 			if report.Verdict() == "FAIL" {

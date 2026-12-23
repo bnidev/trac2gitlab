@@ -13,7 +13,6 @@ import (
 	"github.com/bnidev/trac2gitlab/internal/config"
 	"github.com/bnidev/trac2gitlab/internal/identity"
 	"github.com/bnidev/trac2gitlab/internal/importer"
-	"github.com/bnidev/trac2gitlab/internal/utils"
 	"gopkg.in/yaml.v3"
 )
 
@@ -69,7 +68,7 @@ func Run(cfg *config.Config) (*Result, error) {
 	if err != nil {
 		return nil, err
 	}
-	files, err := utils.ReadFilesFromDir(filepath.Join(cfg.ExportOptions.ExportDir, "tickets"), ".json", os.Stderr)
+	files, err := importer.ReadTickets(cfg)
 	if err != nil {
 		return nil, fmt.Errorf("read tickets: %w", err)
 	}
@@ -104,14 +103,14 @@ func Run(cfg *config.Config) (*Result, error) {
 		}
 	}
 
-	pages, err := importer.CollectWikiPages(filepath.Join(cfg.ExportOptions.ExportDir, "wiki"))
+	pages, err := importer.WikiPages(cfg)
 	if err != nil {
 		return nil, fmt.Errorf("read wiki export: %w", err)
 	}
 	for name, page := range pages {
 		// Same predicate as import and validate: an author whose only pages
 		// are excluded has nothing to attribute and need not be mapped.
-		if cfg.ExportOptions.WikiExcluded(name, page.Meta.Author) {
+		if cfg.ExportOptions.WikiExcluded(name, page.LatestAuthor()) {
 			result.WikiExcluded++
 			continue
 		}

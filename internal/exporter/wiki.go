@@ -1,6 +1,7 @@
 package exporter
 
 import (
+	"cmp"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -23,25 +24,25 @@ type excludedError state.ExcludedPage
 func (excludedError) Error() string { return "wiki page excluded" }
 
 // ExportWiki exports wiki pages from Trac and saves them as Markdown files. It
-// returns the excluded pages, sorted by name; their files of an earlier export
-// stay as they are.
-func ExportWiki(client *trac.Client, config *config.Config) ([]state.ExcludedPage, error) {
+// returns the latest version of every other page in Trac, and the excluded pages,
+// sorted by name; their files of an earlier export stay as they are.
+func ExportWiki(client *trac.Client, config *config.Config) (map[string]int64, []state.ExcludedPage, error) {
 	slog.Info("Starting wiki export...")
 
 	pages, err := client.GetWikiPageNames()
 	if err != nil {
-		return nil, fmt.Errorf("failed to get wiki page names: %w", err)
+		return nil, nil, fmt.Errorf("failed to get wiki page names: %w", err)
 	}
 	if len(pages) == 0 {
 		slog.Info("No wiki pages found, skipping export.")
-		return nil, nil
+		return map[string]int64{}, nil, nil
 	}
 
 	slog.Debug("Wiki pages found", "count", len(pages))
 
 	wikiDir := filepath.Join(config.ExportOptions.ExportDir, "wiki")
 	if err := os.MkdirAll(wikiDir, 0755); err != nil {
-		return nil, fmt.Errorf("failed to create wiki directory: %w", err)
+		return nil, nil, fmt.Errorf("failed to create wiki directory: %w", err)
 	}
 
 	const concurrency = 10
@@ -50,6 +51,7 @@ func ExportWiki(client *trac.Client, config *config.Config) ([]state.ExcludedPag
 	var mu sync.Mutex
 	var failed failures
 	var excluded []state.ExcludedPage
+	versions := make(map[string]int64, len(pages))
 	done := 0
 	config.ReportProgress(0, len(pages))
 
@@ -60,7 +62,7 @@ func ExportWiki(client *trac.Client, config *config.Config) ([]state.ExcludedPag
 			defer wg.Done()
 			defer func() { <-sem }()
 
-			err := exportWikiPage(client, wikiDir, pName, idx, len(pages), config)
+			latest, err := exportWikiPage(client, wikiDir, pName, idx, len(pages), config)
 			mu.Lock()
 			done++
 			config.ReportProgress(done, len(pages))
@@ -74,25 +76,30 @@ func ExportWiki(client *trac.Client, config *config.Config) ([]state.ExcludedPag
 			}
 			if err != nil {
 				failed.add("wiki page %q: %v", pName, err)
+				return
 			}
+			mu.Lock()
+			versions[cmp.Or(latest.Name, pName)] = latest.Version
+			mu.Unlock()
 		}(pageIndex, pageName)
 	}
 
 	wg.Wait()
 	slog.Info("Wiki export finished", "count", len(pages)-len(excluded), "excluded", len(excluded))
 	slices.SortFunc(excluded, func(a, b state.ExcludedPage) int { return strings.Compare(a.Name, b.Name) })
-	return excluded, failed.err()
+	return versions, excluded, failed.err()
 }
 
-func exportWikiPage(client *trac.Client, wikiDir, pageName string, pageIndex, totalPages int, config *config.Config) error {
+// exportWikiPage writes all versions of a page and returns the latest one.
+func exportWikiPage(client *trac.Client, wikiDir, pageName string, pageIndex, totalPages int, config *config.Config) (*trac.WikiPage, error) {
 	wikiMeta, err := client.GetWikiPageInfo(pageName)
 	if err != nil {
-		return fmt.Errorf("failed to get wiki page info for %q: %w", pageName, err)
+		return nil, fmt.Errorf("failed to get wiki page info for %q: %w", pageName, err)
 	}
 
 	if config.ExportOptions.WikiExcluded(pageName, wikiMeta.Author) {
 		slog.Info("Skipping excluded wiki page", "page", pageName, "author", wikiMeta.Author)
-		return excludedError{Name: pageName, Author: wikiMeta.Author}
+		return nil, excludedError{Name: pageName, Author: wikiMeta.Author}
 	}
 
 	slog.Debug("Exporting wiki page", "current", pageIndex+1, "total", totalPages, "page", pageName)
@@ -113,20 +120,20 @@ func exportWikiPage(client *trac.Client, wikiDir, pageName string, pageIndex, to
 		filename := filepath.Join(wikiDir, fmt.Sprintf("%s.v%d.md", pageName, version))
 
 		if err := os.MkdirAll(filepath.Dir(filename), 0755); err != nil {
-			return fmt.Errorf("failed to create directories for wiki page %q: %w", pageName, err)
+			return nil, fmt.Errorf("failed to create directories for wiki page %q: %w", pageName, err)
 		}
 
 		// Write content to file
 		file, err := os.Create(filename)
 		if err != nil {
-			return fmt.Errorf("failed to create file for wiki page %q version %d: %w", pageName, version, err)
+			return nil, fmt.Errorf("failed to create file for wiki page %q version %d: %w", pageName, version, err)
 		}
 
 		if _, err := file.WriteString(*content); err != nil {
 			if cerr := file.Close(); cerr != nil {
 				slog.Warn("Failed to close file for wiki page", "page", pageName, "version", version, "error", cerr)
 			}
-			return fmt.Errorf("failed to write content for wiki page %q version %d: %w", pageName, version, err)
+			return nil, fmt.Errorf("failed to write content for wiki page %q version %d: %w", pageName, version, err)
 		}
 
 		if cerr := file.Close(); cerr != nil {
@@ -143,14 +150,14 @@ func exportWikiPage(client *trac.Client, wikiDir, pageName string, pageIndex, to
 		metaFile := filepath.Join(wikiDir, fmt.Sprintf("%s.v%d.json", pageName, version))
 		metaFileHandle, err := os.Create(metaFile)
 		if err != nil {
-			return fmt.Errorf("failed to create metadata file for wiki page %q version %d: %w", pageName, version, err)
+			return nil, fmt.Errorf("failed to create metadata file for wiki page %q version %d: %w", pageName, version, err)
 		}
 
 		if err := json.NewEncoder(metaFileHandle).Encode(meta); err != nil {
 			if cerr := metaFileHandle.Close(); cerr != nil {
 				slog.Warn("Failed to close metadata file", "page", pageName, "version", version, "error", cerr)
 			}
-			return fmt.Errorf("failed to write metadata for wiki page %q version %d: %w", pageName, version, err)
+			return nil, fmt.Errorf("failed to write metadata for wiki page %q version %d: %w", pageName, version, err)
 		}
 
 		if cerr := metaFileHandle.Close(); cerr != nil {
@@ -185,5 +192,5 @@ func exportWikiPage(client *trac.Client, wikiDir, pageName string, pageIndex, to
 		}
 	}
 
-	return errors.Join(errs...)
+	return wikiMeta, errors.Join(errs...)
 }

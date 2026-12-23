@@ -92,6 +92,7 @@ projects/<name>/
 │   ├── hg-changesets.json
 │   └── wiki-pages.json
 ├── data/                 # export output + per-object maps
+│   └── export-index.json # what the last complete export found in Trac
 ├── state/migration.yaml  # phase status/counters/errors
 ├── state/export.yaml     # whether the last export was complete, excluded wiki pages
 ├── state/validation.yaml # which GitLab project the last validation checked
@@ -112,6 +113,9 @@ projects/<name>/
 - Add a phase by extending `pkg/gitlab`, `internal/importer`, the
   `migrate` command, and `internal/validate`. Return `importer.Result` and honor
   `config.DryRun`.
+- Read `data/` only through `importer.ReadTickets`, `importer.WikiPages` and
+  `readMilestones`. An export keeps the files of what is gone from Trac, and
+  these leave them out. Without the index of a complete export nothing is gone.
 - Per-object mapping writes are atomic and are the resume mechanism. A mapping
   write failure is fatal; other object failures are recorded and skipped.
 - Tests are table-driven where possible. No new dependencies without a reason.

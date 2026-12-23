@@ -32,6 +32,11 @@ Do not start if preflight is `BLOCKED` or `NOT READY`.
    `wiki_exclude`) takes effect only on re-export; the wiki phase logs
    `excluded=N`. A page included again needs a new export too: until then
    `data/` has an old copy of it or none, and preflight and `validate` warn.
+   Tickets, milestones and wiki pages that are gone from Trac keep their files,
+   but nothing uses them. The log names them (`Not migrated, because the last
+   export did not find them in Trac`); report them, and do not delete the files.
+   Only a complete export does this: after a failed one, everything in `data/`
+   counts again.
    Markup it could not convert exactly is listed in
    `data/conversion-warnings.json`; tell the user how many there are.
    References the import will keep as Trac text are not in that file: the export

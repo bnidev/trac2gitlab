@@ -4,7 +4,6 @@ import (
 	"encoding/json"
 	"errors"
 	"net/http"
-	"path/filepath"
 	"sort"
 	"strings"
 
@@ -74,7 +73,7 @@ func (s *Server) handleWikiPreview(w http.ResponseWriter, r *http.Request) {
 // each one, via the same config predicate the exporter, importer and validator
 // use.
 func (s *Server) writeWikiSummary(w http.ResponseWriter, cfg config.Config, opts config.ExportOptions) {
-	pages, err := importer.CollectWikiPages(filepath.Join(cfg.ExportOptions.ExportDir, "wiki"))
+	pages, err := importer.WikiPages(&cfg)
 	if err != nil {
 		http.Error(w, err.Error(), http.StatusInternalServerError)
 		return
@@ -105,18 +104,19 @@ func (s *Server) writeWikiSummary(w http.ResponseWriter, cfg config.Config, opts
 	byAuthor := map[string]*burst{}
 	excluded := 0
 	for name, p := range pages {
-		reason := opts.WikiExclusionReason(name, p.Meta.Author)
+		author := p.LatestAuthor()
+		reason := opts.WikiExclusionReason(name, author)
 		rows = append(rows, WikiPageRow{
-			Name: name, Author: p.Meta.Author, Versions: p.Meta.Version,
+			Name: name, Author: author, Versions: p.Meta.Version,
 			Excluded: reason != "", Reason: reason,
 		})
 		if reason != "" {
 			excluded++
 		}
-		key := strings.ToLower(strings.TrimSpace(p.Meta.Author))
+		key := strings.ToLower(strings.TrimSpace(author))
 		b := byAuthor[key]
 		if b == nil {
-			b = &burst{allV1: true, days: map[string]bool{}, latest: p.Meta.Author}
+			b = &burst{allV1: true, days: map[string]bool{}, latest: author}
 			byAuthor[key] = b
 		}
 		b.pages++

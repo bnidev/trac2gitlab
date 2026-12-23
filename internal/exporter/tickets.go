@@ -13,8 +13,9 @@ import (
 	"github.com/bnidev/trac2gitlab/pkg/trac"
 )
 
-// ExportTickets exports tickets from Trac and saves them as JSON files
-func ExportTickets(client *trac.Client, config *config.Config) error {
+// ExportTickets exports tickets from Trac and saves them as JSON files. It
+// returns the IDs of all tickets in Trac, also of closed ones it does not export.
+func ExportTickets(client *trac.Client, config *config.Config) ([]int, error) {
 	slog.Info("Starting ticket export...")
 
 	query := "max=0"
@@ -24,12 +25,18 @@ func ExportTickets(client *trac.Client, config *config.Config) error {
 
 	ids, err := client.GetAllTicketIDs(query)
 	if err != nil {
-		return fmt.Errorf("failed to get ticket IDs: %w", err)
+		return nil, fmt.Errorf("failed to get ticket IDs: %w", err)
+	}
+	inTrac := ids
+	if !config.ExportOptions.IncludeClosedTickets {
+		if inTrac, err = client.GetAllTicketIDs("max=0"); err != nil {
+			return nil, fmt.Errorf("failed to get all ticket IDs: %w", err)
+		}
 	}
 
 	ticketsDir := filepath.Join(config.ExportOptions.ExportDir, "tickets")
 	if err := os.MkdirAll(ticketsDir, 0755); err != nil {
-		return fmt.Errorf("failed to create tickets directory: %w", err)
+		return nil, fmt.Errorf("failed to create tickets directory: %w", err)
 	}
 
 	slog.Debug("Tickets found", "count", len(ids))
@@ -66,7 +73,7 @@ func ExportTickets(client *trac.Client, config *config.Config) error {
 	wg.Wait()
 
 	slog.Info("Ticket export finished", "count", len(ids))
-	return failed.err()
+	return append([]int{}, inTrac...), failed.err()
 }
 
 // exportSingleTicket exports a single ticket and its attachments

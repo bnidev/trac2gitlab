@@ -49,6 +49,11 @@ func (s *Server) handleExportSummary(w http.ResponseWriter, r *http.Request) {
 		_, err = os.Stat(dir)
 		mappingDir = missingPath(&cfg, dir, err)
 	}
+	gone, doubt, err := importer.GoneText(&cfg)
+	if err != nil {
+		http.Error(w, err.Error(), http.StatusInternalServerError)
+		return
+	}
 	writeJSON(w, map[string]any{
 		"conversion": conversion,
 		"changesets": map[string]any{
@@ -68,6 +73,9 @@ func (s *Server) handleExportSummary(w http.ResponseWriter, r *http.Request) {
 		"wikiExcluded": res.WikiExcluded,
 		// Wiki pages that need a new export, "" for none.
 		"includedAgain": importer.IncludedAgainText(&cfg),
+		// Exported before but gone from Trac, and kinds Trac returned none of.
+		"gone":      gone,
+		"goneDoubt": doubt,
 	})
 }
 

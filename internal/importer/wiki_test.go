@@ -9,6 +9,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/bnidev/trac2gitlab/internal/config"
 	"github.com/bnidev/trac2gitlab/pkg/gitlab"
 	"github.com/bnidev/trac2gitlab/pkg/trac"
 )
@@ -48,7 +49,9 @@ func TestWikiContentNoMetadata(t *testing.T) {
 }
 
 func TestCollectWikiPages(t *testing.T) {
-	dir := t.TempDir()
+	cfg := &config.Config{ProjectDir: t.TempDir()}
+	cfg.ExportOptions.ExportDir = filepath.Join(cfg.ProjectDir, "data")
+	dir := filepath.Join(cfg.ExportOptions.ExportDir, "wiki")
 	writeWiki := func(name string, version int64, lastModified time.Time) {
 		meta := trac.WikiPage{Name: name, Version: version, Author: "jdoe", LastModified: lastModified}
 		data, _ := json.Marshal(meta)
@@ -67,7 +70,7 @@ func TestCollectWikiPages(t *testing.T) {
 	writeWiki("Page", 2, time.Time{})
 	writeWiki("Sub/Other", 1, time.Time{})
 
-	pages, err := CollectWikiPages(dir)
+	pages, err := WikiPages(cfg)
 	if err != nil {
 		t.Fatalf("collect: %v", err)
 	}
@@ -86,7 +89,7 @@ func TestCollectWikiPages(t *testing.T) {
 }
 
 func TestCollectWikiPagesMissingDir(t *testing.T) {
-	pages, err := CollectWikiPages(filepath.Join(t.TempDir(), "missing"))
+	pages, err := WikiPages(&config.Config{ProjectDir: t.TempDir()})
 	if err != nil {
 		t.Fatalf("collect: %v", err)
 	}

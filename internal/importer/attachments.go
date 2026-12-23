@@ -73,7 +73,7 @@ func ImportAttachments(client *gitlab.Client, cfg *config.Config) (Result, error
 		return result, err
 	}
 
-	tickets, err := utils.ReadFilesFromDir(filepath.Join(cfg.ExportOptions.ExportDir, "tickets"), ".json", os.Stderr)
+	tickets, err := ReadTickets(cfg)
 	if err != nil {
 		return result, fmt.Errorf("read tickets: %w", err)
 	}
