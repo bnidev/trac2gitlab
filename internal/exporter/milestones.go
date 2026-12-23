@@ -2,7 +2,9 @@ package exporter
 
 import (
 	"encoding/json"
+	"errors"
 	"fmt"
+	"io/fs"
 	"log/slog"
 	"os"
 	"path/filepath"
@@ -30,6 +32,13 @@ func ExportMilestones(client *trac.Client, config *config.Config) ([]string, err
 	slog.Debug("Milestones found", "count", len(milestoneNames))
 
 	var failed failures
+	// Before anything is written, so that no milestone replaces the file of another.
+	for _, name := range milestoneNames {
+		if err := moveOldMilestoneFile(milestonesDir, name); err != nil {
+			failed.add("milestone %q: %v", name, err)
+		}
+	}
+
 	names := make([]string, 0, len(milestoneNames))
 	for i, name := range milestoneNames {
 		config.ReportProgress(i, len(milestoneNames))
@@ -40,7 +49,7 @@ func ExportMilestones(client *trac.Client, config *config.Config) ([]string, err
 		}
 		names = append(names, milestone.Name)
 
-		filename := filepath.Join(milestonesDir, fmt.Sprintf("milestone-%s.json", milestoneFileName(name)))
+		filename := filepath.Join(milestonesDir, milestoneFileName(name))
 		file, err := os.Create(filename)
 		if err != nil {
 			failed.add("milestone %q: %v", name, err)
@@ -64,8 +73,35 @@ func ExportMilestones(client *trac.Client, config *config.Config) ([]string, err
 }
 
 // milestoneFileName keeps a milestone title inside the milestones directory.
-// Titles like "Project Matrix CR 11/2026" must not create a subpath; the title
-// is read back from the JSON body, so the filename is only a container.
+// Titles like "Project Matrix CR 11/2026" must not create a subpath, and no two
+// titles may share a file, so "%" is escaped too. The title is read back from the
+// JSON body, so the filename is only a container.
 func milestoneFileName(name string) string {
-	return strings.ReplaceAll(name, "/", "-")
+	return "milestone-" + strings.NewReplacer("%", "%25", "/", "%2F").Replace(name) + ".json"
+}
+
+// moveOldMilestoneFile renames the file of an older version, which wrote "/" as
+// "-" and kept "%". Left behind, the milestone would be imported twice.
+func moveOldMilestoneFile(dir, name string) error {
+	oldPath := filepath.Join(dir, "milestone-"+strings.ReplaceAll(name, "/", "-")+".json")
+	newPath := filepath.Join(dir, milestoneFileName(name))
+	if oldPath == newPath {
+		return nil
+	}
+	data, err := os.ReadFile(oldPath)
+	if errors.Is(err, fs.ErrNotExist) {
+		return nil
+	}
+	if err != nil {
+		return err
+	}
+	// Another milestone can own the file. A file cut off by an interrupted export
+	// is moved, because the import cannot read it and this export replaces it.
+	var old struct {
+		Name string `json:"name"`
+	}
+	if json.Unmarshal(data, &old) == nil && old.Name != name {
+		return nil
+	}
+	return os.Rename(oldPath, newPath)
 }
